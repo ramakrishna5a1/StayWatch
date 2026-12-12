@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -27,6 +28,25 @@ import com.staywatch.util.HotelInputValidator
 import com.staywatch.ui.viewmodel.DetailsViewModel
 import java.text.SimpleDateFormat
 import java.util.*
+
+internal enum class PriceTrend {
+    UP, DOWN, UNCHANGED
+}
+
+internal fun priceTrend(history: List<PriceHistoryEntity>): PriceTrend? {
+    if (history.lastOrNull()?.isAvailable != true) return null
+    val availablePrices = history.asReversed().asSequence()
+        .filter { it.isAvailable }
+        .take(2)
+        .map { it.price }
+        .toList()
+    if (availablePrices.size < 2) return null
+    return when {
+        availablePrices[0] > availablePrices[1] -> PriceTrend.UP
+        availablePrices[0] < availablePrices[1] -> PriceTrend.DOWN
+        else -> PriceTrend.UNCHANGED
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,7 +143,7 @@ fun DetailsScreen(
             }
         } else {
             val h = hotel!!
-            val lowestPrice = priceHistory.filter { it.isAvailable }.minOfOrNull { it.price } ?: h.currentPrice
+            val lowestPrice = priceHistory.filter { it.isAvailable }.minOfOrNull { it.price }
             val sdfTime = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
             val lastCheckedStr = sdfTime.format(Date(h.lastCheckedTime))
 
@@ -224,7 +244,7 @@ fun DetailsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Lowest Recorded: ${h.currency} $lowestPrice",
+                                    text = "Lowest Recorded: ${lowestPrice?.let { "${h.currency} $it" } ?: "N/A"}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                 )
@@ -312,22 +332,33 @@ fun DetailsScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        if (priceHistory.size >= 2) {
-                            val latest = priceHistory.last().price
-                            val previous = priceHistory[priceHistory.size - 2].price
-                            val diff = latest - previous
+                        val trend = priceTrend(priceHistory)
+                        if (trend != null) {
+                            val trendColor = when (trend) {
+                                PriceTrend.DOWN -> MaterialTheme.colorScheme.secondary
+                                PriceTrend.UP -> MaterialTheme.colorScheme.error
+                                PriceTrend.UNCHANGED -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = if (diff <= 0) Icons.AutoMirrored.Rounded.TrendingDown else Icons.AutoMirrored.Rounded.TrendingUp,
+                                    imageVector = when (trend) {
+                                        PriceTrend.DOWN -> Icons.AutoMirrored.Rounded.TrendingDown
+                                        PriceTrend.UP -> Icons.AutoMirrored.Rounded.TrendingUp
+                                        PriceTrend.UNCHANGED -> Icons.AutoMirrored.Rounded.TrendingFlat
+                                    },
                                     contentDescription = null,
-                                    tint = if (diff <= 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                                    tint = trendColor,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = if (diff <= 0) "Trending Down" else "Trending Up",
+                                    text = when (trend) {
+                                        PriceTrend.DOWN -> "Trending Down"
+                                        PriceTrend.UP -> "Trending Up"
+                                        PriceTrend.UNCHANGED -> "Unchanged"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (diff <= 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                                    color = trendColor,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
