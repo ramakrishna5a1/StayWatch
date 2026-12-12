@@ -70,12 +70,11 @@ object NotificationHelper {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val demoMessage = "Simulated prices: $message"
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("StayWatch Demo Alert: $hotelName")
-            .setContentText(demoMessage)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(demoMessage))
+            .setContentTitle("StayWatch Price Alert: $hotelName")
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

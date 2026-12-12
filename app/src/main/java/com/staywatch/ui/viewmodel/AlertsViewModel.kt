@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.staywatch.data.local.StayWatchDatabase
 import com.staywatch.data.local.entity.PriceAlertEntity
-import com.staywatch.data.provider.MockPriceProvider
 import com.staywatch.data.repository.HotelRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,9 +16,7 @@ class AlertsViewModel(application: Application) : AndroidViewModel(application) 
     private val hotelRepository = HotelRepository(
         hotelDao = database.hotelDao(),
         priceHistoryDao = database.priceHistoryDao(),
-        priceAlertDao = database.priceAlertDao(),
-        monitoringSettingsDao = database.monitoringSettingsDao(),
-        priceProvider = MockPriceProvider()
+        priceAlertDao = database.priceAlertDao()
     )
 
     val alerts: StateFlow<List<PriceAlertEntity>> = hotelRepository.getAllAlerts()

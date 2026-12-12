@@ -83,7 +83,7 @@ object HotelInputValidator {
         return null
     }
 
-    private fun validateBookingUrl(bookingUrl: String): String? {
+    fun validateBookingUrl(bookingUrl: String): String? {
         val uri = try {
             URI(bookingUrl.trim())
         } catch (_: URISyntaxException) {

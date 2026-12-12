@@ -1,6 +1,7 @@
 package com.staywatch.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -23,5 +24,6 @@ data class PriceAlertEntity(
     val hotelId: Long,
     val message: String,
     val timestamp: Long,
-    val isRead: Boolean = false
+    val isRead: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val isVerified: Boolean = false
 )

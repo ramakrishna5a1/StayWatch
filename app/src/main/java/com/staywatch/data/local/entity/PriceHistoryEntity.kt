@@ -1,6 +1,7 @@
 package com.staywatch.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -23,5 +24,6 @@ data class PriceHistoryEntity(
     val hotelId: Long,
     val price: Double,
     val isAvailable: Boolean,
-    val timestamp: Long
+    val timestamp: Long,
+    @ColumnInfo(defaultValue = "0") val isVerified: Boolean = false
 )

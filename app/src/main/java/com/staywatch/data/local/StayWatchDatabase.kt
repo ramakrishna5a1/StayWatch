@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.staywatch.data.local.dao.HotelDao
 import com.staywatch.data.local.dao.MonitoringSettingsDao
@@ -24,7 +25,7 @@ import com.staywatch.util.defaultStayDates
         PriceAlertEntity::class,
         MonitoringSettingsEntity::class
     ],
-    version = 1,
+    version = 3,
     exportSchema = false
 )
 abstract class StayWatchDatabase : RoomDatabase() {
@@ -35,6 +36,25 @@ abstract class StayWatchDatabase : RoomDatabase() {
     abstract fun monitoringSettingsDao(): MonitoringSettingsDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracked_hotels ADD COLUMN otherUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE tracked_hotels SET otherUrl = bookingUrl")
+                db.execSQL("ALTER TABLE tracked_hotels ADD COLUMN bookingComUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracked_hotels ADD COLUMN oyoUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracked_hotels ADD COLUMN makeMyTripUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracked_hotels ADD COLUMN agodaUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracked_hotels ADD COLUMN goibiboUrl TEXT NOT NULL DEFAULT ''")
+            }
+        }
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracked_hotels ADD COLUMN isVerifiedPrice INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE price_history ADD COLUMN isVerified INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE price_alerts ADD COLUMN isVerified INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: StayWatchDatabase? = null
 
@@ -45,6 +65,7 @@ abstract class StayWatchDatabase : RoomDatabase() {
                     StayWatchDatabase::class.java,
                     "staywatch_database"
                 )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
@@ -58,11 +79,11 @@ abstract class StayWatchDatabase : RoomDatabase() {
         }
 
         private fun populateDatabase(db: SupportSQLiteDatabase) {
-            val currentTime = System.currentTimeMillis()
             val dates = defaultStayDates()
             val hotelValues = ContentValues().apply {
                 put("id", 1L)
                 put("bookingUrl", "https://www.thehosteller.com/hostels/the-hosteller-lonavala-city-centre")
+                put("otherUrl", "https://www.thehosteller.com/hostels/the-hosteller-lonavala-city-centre")
                 put("hotelName", "The Hosteller Lonavala City Centre")
                 put("location", "Lonavala")
                 put("checkInDate", dates.checkIn)
@@ -70,21 +91,13 @@ abstract class StayWatchDatabase : RoomDatabase() {
                 put("guests", 1)
                 put("roomPreference", "Mixed Dormitory")
                 put("targetPrice", 700.0)
-                put("currentPrice", 850.0)
+                put("currentPrice", 0.0)
                 put("currency", "INR")
-                put("isAvailable", true)
-                put("lastCheckedTime", currentTime)
+                put("isAvailable", false)
+                put("lastCheckedTime", 0L)
                 put("monitoringFrequencyMinutes", 60)
             }
-            val hotelId = db.insert("tracked_hotels", SQLiteDatabase.CONFLICT_IGNORE, hotelValues)
-
-            val historyValues = ContentValues().apply {
-                put("hotelId", hotelId)
-                put("price", 850.0)
-                put("isAvailable", true)
-                put("timestamp", currentTime)
-            }
-            db.insert("price_history", SQLiteDatabase.CONFLICT_IGNORE, historyValues)
+            db.insert("tracked_hotels", SQLiteDatabase.CONFLICT_IGNORE, hotelValues)
 
             val settingsValues = ContentValues().apply {
                 put("id", 1)

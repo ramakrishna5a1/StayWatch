@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.staywatch.ui.components.DemoModeBanner
 import com.staywatch.util.NotificationHelper
 import com.staywatch.data.local.entity.MonitoringSettingsEntity
 import com.staywatch.ui.viewmodel.SettingsViewModel
@@ -96,7 +95,6 @@ fun SettingsScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
-                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
     ) { innerPadding ->
@@ -113,6 +111,11 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Automatic price checks and alerts are paused until a verified source is connected. Preferences are saved for later.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Card(modifier = Modifier.fillMaxWidth()) {

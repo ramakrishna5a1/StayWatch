@@ -5,29 +5,29 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.staywatch.data.local.StayWatchDatabase
 import com.staywatch.data.local.entity.TrackedHotelEntity
-import com.staywatch.data.provider.MockPriceProvider
+import com.staywatch.data.provider.BookingPageLoader
 import com.staywatch.data.repository.HotelRepository
+import com.staywatch.util.BookingLinks
 import com.staywatch.util.HotelInputValidator
 import com.staywatch.util.defaultStayDates
-import com.staywatch.worker.PriceCheckScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class AddHotelViewModel(application: Application) : AndroidViewModel(application) {
+    private val bookingPageLoader = BookingPageLoader()
     private val database = StayWatchDatabase.getDatabase(application)
     private val hotelRepository = HotelRepository(
         hotelDao = database.hotelDao(),
         priceHistoryDao = database.priceHistoryDao(),
-        priceAlertDao = database.priceAlertDao(),
-        monitoringSettingsDao = database.monitoringSettingsDao(),
-        priceProvider = MockPriceProvider()
+        priceAlertDao = database.priceAlertDao()
     )
 
     private val defaultDates = defaultStayDates()
-    var bookingUrl = MutableStateFlow("https://www.thehosteller.com/")
+    var bookingLinks = MutableStateFlow(BookingLinks())
     var hotelName = MutableStateFlow("")
     var location = MutableStateFlow("")
     var checkInDate = MutableStateFlow(defaultDates.checkIn)
@@ -49,8 +49,12 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow<AddHotelUiState>(AddHotelUiState.Idle)
     val uiState: StateFlow<AddHotelUiState> = _uiState.asStateFlow()
+    private val _isExtracting = MutableStateFlow(false)
+    val isExtracting: StateFlow<Boolean> = _isExtracting.asStateFlow()
+    private val _extractStatus = MutableStateFlow<String?>(null)
+    val extractStatus: StateFlow<String?> = _extractStatus.asStateFlow()
 
-    fun updateBookingUrl(value: String) { bookingUrl.value = value }
+    fun updateBookingLinks(value: BookingLinks) { bookingLinks.value = value }
     fun updateHotelName(value: String) { hotelName.value = value }
     fun updateLocation(value: String) { location.value = value }
     fun updateCheckInDate(value: String) { checkInDate.value = value }
@@ -60,9 +64,68 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
     fun updateTargetPrice(value: String) { targetPrice.value = value }
     fun updateMonitoringFrequency(value: String) { monitoringFrequency.value = value }
 
+    fun extractBookingDetails(value: String) {
+        if (_isExtracting.value) return
+        val url = value.trim().toHttpUrlOrNull()
+        if (url == null || HotelInputValidator.validateBookingUrl(value) != null) {
+            _extractStatus.value = "Enter a valid http or https booking URL."
+            return
+        }
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) {
+            _extractStatus.value = "Remove the username and password from the URL before loading the page."
+            return
+        }
+
+        val originalLinks = bookingLinks.value
+        val originalName = hotelName.value
+        val originalLocation = location.value
+        val originalCheckIn = checkInDate.value
+        val originalCheckOut = checkOutDate.value
+        val originalGuests = guests.value
+        val originalRoom = roomPreference.value
+        _isExtracting.value = true
+        _extractStatus.value = null
+        viewModelScope.launch {
+            try {
+                val result = bookingPageLoader.load(url)
+                if (bookingLinks.value != originalLinks) {
+                    _extractStatus.value = "Booking links changed while loading. Tap the wand again to retry."
+                    return@launch
+                }
+                val filled = mutableListOf<String>()
+                var keptEdits = false
+                fun applyDetail(detail: String?, original: String, field: MutableStateFlow<String>, label: String) {
+                    if (detail != null) {
+                        if (field.value == original) {
+                            field.value = detail
+                            filled.add(label)
+                        } else {
+                            keptEdits = true
+                        }
+                    }
+                }
+                applyDetail(result.details.hotelName, originalName, hotelName, "hotel name")
+                applyDetail(result.details.location, originalLocation, location, "location")
+                applyDetail(result.details.checkIn, originalCheckIn, checkInDate, "check-in")
+                applyDetail(result.details.checkOut, originalCheckOut, checkOutDate, "check-out")
+                applyDetail(result.details.guests, originalGuests, guests, "guests")
+                applyDetail(result.details.roomPreference, originalRoom, roomPreference, "room preference")
+
+                _extractStatus.value = listOfNotNull(
+                    result.pageError,
+                    if (filled.isEmpty()) "No supported details were filled." else "Filled: ${filled.joinToString()}.",
+                    if (keptEdits) "Fields you edited while loading were kept." else null,
+                    "Review all details; target price and monitoring frequency are not imported."
+                ).joinToString(" ")
+            } finally {
+                _isExtracting.value = false
+            }
+        }
+    }
+
     fun saveHotel(onSuccess: () -> Unit) {
-        val validationError = HotelInputValidator.validate(
-            bookingUrl = bookingUrl.value,
+        val links = bookingLinks.value.trimmed()
+        val validationError = links.validationError() ?: HotelInputValidator.validateStayDetails(
             hotelName = hotelName.value,
             location = location.value,
             checkInDate = checkInDate.value,
@@ -78,7 +141,6 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
 
         val name = hotelName.value.trim()
         val loc = location.value.trim()
-        val url = bookingUrl.value.trim()
         val target = targetPrice.value.toDouble()
         val guestCount = guests.value.toInt()
         val freq = monitoringFrequency.value.toInt()
@@ -86,9 +148,8 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _uiState.value = AddHotelUiState.Loading
             try {
-                val initialPrice = target * 1.2
                 val entity = TrackedHotelEntity(
-                    bookingUrl = url,
+                    bookingUrl = links.firstUrl(),
                     hotelName = name,
                     location = loc,
                     checkInDate = checkInDate.value,
@@ -96,14 +157,19 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
                     guests = guestCount,
                     roomPreference = roomPreference.value,
                     targetPrice = target,
-                    currentPrice = initialPrice,
+                    currentPrice = 0.0,
                     currency = currency.value,
-                    isAvailable = true,
-                    lastCheckedTime = System.currentTimeMillis(),
-                    monitoringFrequencyMinutes = freq
+                    isAvailable = false,
+                    lastCheckedTime = 0L,
+                    monitoringFrequencyMinutes = freq,
+                    otherUrl = links.primary,
+                    bookingComUrl = links.bookingCom,
+                    oyoUrl = links.oyo,
+                    makeMyTripUrl = links.makeMyTrip,
+                    agodaUrl = links.agoda,
+                    goibiboUrl = links.goibibo
                 )
-                val hotelId = hotelRepository.addHotel(entity)
-                PriceCheckScheduler.scheduleHotel(getApplication(), hotelId, freq)
+                hotelRepository.addHotel(entity)
                 _uiState.value = AddHotelUiState.Success
                 onSuccess()
             } catch (e: CancellationException) {

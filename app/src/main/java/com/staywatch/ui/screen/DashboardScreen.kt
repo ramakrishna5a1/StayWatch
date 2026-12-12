@@ -15,7 +15,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.staywatch.data.local.entity.TrackedHotelEntity
-import com.staywatch.ui.components.DemoModeBanner
 import com.staywatch.ui.viewmodel.DashboardViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -31,7 +30,6 @@ fun DashboardScreen(
 ) {
     val hotels by viewModel.hotels.collectAsState()
     val alerts by viewModel.alerts.collectAsState()
-    val isRefreshing by viewModel.isRefreshing.collectAsState()
 
     val unreadAlertsCount = alerts.count { !it.isRead }
 
@@ -71,7 +69,6 @@ fun DashboardScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
-                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         },
         floatingActionButton = {
@@ -115,10 +112,6 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (isRefreshing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
             if (hotels.isEmpty()) {
                 Column(
                     modifier = Modifier
@@ -141,7 +134,7 @@ fun DashboardScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Tap 'Track Hotel' to add a booking URL and start monitoring prices.",
+                        text = "Add a hotel and its booking links. Automatic price checks are paused.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -175,7 +168,6 @@ fun DashboardScreen(
                         HotelCard(
                             hotel = hotel,
                             onClick = { onNavigateToDetails(hotel.id) },
-                            onRefresh = { viewModel.refreshHotel(hotel.id) },
                             onDelete = { viewModel.deleteHotel(hotel.id) }
                         )
                     }
@@ -187,8 +179,9 @@ fun DashboardScreen(
 
 @Composable
 fun SummaryCard(hotels: List<TrackedHotelEntity>) {
-    val targetMetCount = hotels.count { it.isAvailable && it.currentPrice <= it.targetPrice }
-    val savingsByCurrency = hotels
+    val verifiedHotels = hotels.filter { it.isVerifiedPrice && it.isAvailable }
+    val targetMetCount = verifiedHotels.count { it.currentPrice <= it.targetPrice }
+    val savingsByCurrency = verifiedHotels
         .groupBy { it.currency }
         .mapValues { (_, stays) ->
             stays.sumOf {
@@ -221,7 +214,7 @@ fun SummaryCard(hotels: List<TrackedHotelEntity>) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Savings Overview",
+                    text = if (verifiedHotels.isEmpty()) "Prices unavailable" else "Savings Overview",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold
@@ -233,18 +226,19 @@ fun SummaryCard(hotels: List<TrackedHotelEntity>) {
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatisticItem(
-                    label = "At/Below Target",
-                    value = "$targetMetCount / ${hotels.size}"
+            if (verifiedHotels.isEmpty()) {
+                Text(
+                    "Automatic price checks are paused until a verified source is connected.",
+                    style = MaterialTheme.typography.bodyMedium
                 )
-                StatisticItem(
-                    label = "Potential Savings",
-                    value = savingsByCurrency
-                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    StatisticItem(label = "At/Below Target", value = "$targetMetCount / ${verifiedHotels.size}")
+                    StatisticItem(label = "Potential Savings", value = savingsByCurrency)
+                }
             }
         }
     }
@@ -271,7 +265,6 @@ fun StatisticItem(label: String, value: String) {
 fun HotelCard(
     hotel: TrackedHotelEntity,
     onClick: () -> Unit,
-    onRefresh: () -> Unit,
     onDelete: () -> Unit
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -299,7 +292,8 @@ fun HotelCard(
         )
     }
 
-    val isBelowTarget = hotel.currentPrice <= hotel.targetPrice
+    val hasPrice = hotel.isVerifiedPrice && hotel.isAvailable
+    val isBelowTarget = hasPrice && hotel.currentPrice <= hotel.targetPrice
 
     Card(
         modifier = Modifier
@@ -339,27 +333,27 @@ fun HotelCard(
                 }
 
                 Surface(
-                    color = if (hotel.isAvailable) {
+                    color = if (hasPrice) {
                         if (isBelowTarget) MaterialTheme.colorScheme.secondaryContainer
                         else MaterialTheme.colorScheme.surfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.errorContainer
+                        MaterialTheme.colorScheme.surfaceVariant
                     },
                     shape = MaterialTheme.shapes.small
                 ) {
                     Text(
-                        text = if (hotel.isAvailable) {
-                            if (isBelowTarget) "Target Met!" else "Available"
+                        text = if (hasPrice) {
+                            if (isBelowTarget) "Target Met!" else "Price found"
                         } else {
-                            "Sold Out"
+                            "Price unavailable"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = if (hotel.isAvailable) {
+                        color = if (hasPrice) {
                             if (isBelowTarget) MaterialTheme.colorScheme.onSecondaryContainer
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
-                            MaterialTheme.colorScheme.onErrorContainer
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         fontWeight = FontWeight.Bold
                     )
@@ -408,10 +402,10 @@ fun HotelCard(
             ) {
                 Column {
                     Text(
-                        text = "Current: ${hotel.currency} ${if (hotel.isAvailable) hotel.currentPrice else "N/A"}",
+                        text = if (hasPrice) "Current: ${hotel.currency} ${hotel.currentPrice}" else "Current price: unavailable",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (hotel.isAvailable && isBelowTarget) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurface
+                        color = if (isBelowTarget) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "Target: ${hotel.currency} ${hotel.targetPrice}",
@@ -421,13 +415,6 @@ fun HotelCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Check Price",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
                     IconButton(onClick = { showDeleteDialog = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,
@@ -438,11 +425,13 @@ fun HotelCard(
                 }
             }
 
-            val sdf = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-            val timeFormatted = sdf.format(Date(hotel.lastCheckedTime))
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Last checked: $timeFormatted",
+                text = if (hasPrice) {
+                    "Last checked: ${SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(hotel.lastCheckedTime))}"
+                } else {
+                    "Open a booking link and confirm the dates and guests on the site."
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             )

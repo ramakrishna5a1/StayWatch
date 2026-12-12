@@ -21,11 +21,7 @@ class StayWatchApplication : Application() {
             PriceCheckScheduler.cancelLegacySchedule(applicationContext)
             val database = StayWatchDatabase.getDatabase(applicationContext)
             database.hotelDao().getAllHotels().forEach { hotel ->
-                PriceCheckScheduler.scheduleHotel(
-                    applicationContext,
-                    hotel.id,
-                    hotel.monitoringFrequencyMinutes
-                )
+                PriceCheckScheduler.cancelHotel(applicationContext, hotel.id)
             }
         }
     }

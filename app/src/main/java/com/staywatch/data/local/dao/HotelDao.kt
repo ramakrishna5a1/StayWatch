@@ -35,6 +35,4 @@ interface HotelDao {
     @Query("DELETE FROM tracked_hotels WHERE id = :hotelId")
     suspend fun deleteHotelById(hotelId: Long)
 
-    @Query("UPDATE tracked_hotels SET currentPrice = :newPrice, isAvailable = :isAvailable, lastCheckedTime = :lastCheckedTime WHERE id = :hotelId")
-    suspend fun updatePriceAndAvailability(hotelId: Long, newPrice: Double, isAvailable: Boolean, lastCheckedTime: Long)
 }

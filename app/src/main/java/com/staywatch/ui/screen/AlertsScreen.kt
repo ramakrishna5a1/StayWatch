@@ -14,7 +14,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.staywatch.data.local.entity.PriceAlertEntity
-import com.staywatch.ui.components.DemoModeBanner
 import com.staywatch.ui.viewmodel.AlertsViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -48,7 +47,6 @@ fun AlertsScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
-                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
     ) { innerPadding ->
@@ -79,7 +77,7 @@ fun AlertsScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "We'll notify you when hotel prices drop below your targets.",
+                        text = "Price alerts are paused until a verified source is connected. Earlier simulated alerts are hidden.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -14,7 +14,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.staywatch.ui.components.DemoModeBanner
+import com.staywatch.ui.components.BookingLinkFields
+import com.staywatch.ui.components.RoomPreferenceField
+import com.staywatch.ui.components.StayDateField
 import com.staywatch.ui.viewmodel.AddHotelUiState
 import com.staywatch.ui.viewmodel.AddHotelViewModel
 
@@ -24,7 +26,7 @@ fun AddHotelScreen(
     viewModel: AddHotelViewModel = viewModel(),
     onNavigateBack: () -> Unit
 ) {
-    val bookingUrl by viewModel.bookingUrl.collectAsState()
+    val bookingLinks by viewModel.bookingLinks.collectAsState()
     val hotelName by viewModel.hotelName.collectAsState()
     val location by viewModel.location.collectAsState()
     val checkInDate by viewModel.checkInDate.collectAsState()
@@ -34,11 +36,10 @@ fun AddHotelScreen(
     val targetPrice by viewModel.targetPrice.collectAsState()
     val monitoringFrequency by viewModel.monitoringFrequency.collectAsState()
     val currency by viewModel.currency.collectAsState()
+    val isExtracting by viewModel.isExtracting.collectAsState()
+    val extractStatus by viewModel.extractStatus.collectAsState()
 
     val uiState by viewModel.uiState.collectAsState()
-
-    var roomDropdownExpanded by remember { mutableStateOf(false) }
-    val roomOptions = listOf("Mixed Dormitory", "Private Room", "Female Dormitory")
 
     Scaffold(
         topBar = {
@@ -54,7 +55,6 @@ fun AddHotelScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
-                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
     ) { innerPadding ->
@@ -66,6 +66,11 @@ fun AddHotelScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Text(
+                "Automatic price checks are paused until a verified source is connected.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             if (uiState is AddHotelUiState.Error) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -79,13 +84,12 @@ fun AddHotelScreen(
                 }
             }
 
-            OutlinedTextField(
-                value = bookingUrl,
-                onValueChange = viewModel::updateBookingUrl,
-                label = { Text("Booking URL *") },
-                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+            BookingLinkFields(
+                bookingLinks,
+                viewModel::updateBookingLinks,
+                onExtract = viewModel::extractBookingDetails,
+                isExtracting = isExtracting,
+                extractStatus = extractStatus
             )
 
             OutlinedTextField(
@@ -106,71 +110,19 @@ fun AddHotelScreen(
                 singleLine = true
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = checkInDate,
-                    onValueChange = viewModel::updateCheckInDate,
-                    label = { Text("Check-in (YYYY-MM-DD)") },
-                    leadingIcon = { Icon(Icons.Rounded.DateRange, contentDescription = null) },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = checkOutDate,
-                    onValueChange = viewModel::updateCheckOutDate,
-                    label = { Text("Check-out (YYYY-MM-DD)") },
-                    leadingIcon = { Icon(Icons.Rounded.DateRange, contentDescription = null) },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-            }
+            StayDateField("Check-in", checkInDate, viewModel::updateCheckInDate, Modifier.fillMaxWidth())
+            StayDateField("Check-out", checkOutDate, viewModel::updateCheckOutDate, Modifier.fillMaxWidth())
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
+            OutlinedTextField(
                     value = guests,
                     onValueChange = viewModel::updateGuests,
                     label = { Text("Guests") },
                     leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     singleLine = true
-                )
-
-                ExposedDropdownMenuBox(
-                    expanded = roomDropdownExpanded,
-                    onExpandedChange = { roomDropdownExpanded = !roomDropdownExpanded },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    OutlinedTextField(
-                        value = roomPreference,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Room Type") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roomDropdownExpanded) },
-                        modifier = Modifier.menuAnchor()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = roomDropdownExpanded,
-                        onDismissRequest = { roomDropdownExpanded = false }
-                    ) {
-                        roomOptions.forEach { selectionOption ->
-                            DropdownMenuItem(
-                                text = { Text(selectionOption) },
-                                onClick = {
-                                    viewModel.updateRoomPreference(selectionOption)
-                                    roomDropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+            )
+            RoomPreferenceField(roomPreference, viewModel::updateRoomPreference, Modifier.fillMaxWidth())
 
             OutlinedTextField(
                 value = targetPrice,
@@ -185,7 +137,7 @@ fun AddHotelScreen(
             OutlinedTextField(
                 value = monitoringFrequency,
                 onValueChange = viewModel::updateMonitoringFrequency,
-                label = { Text("Monitoring Frequency (Minutes)") },
+                label = { Text("Monitoring Frequency (Minutes, paused)") },
                 leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
@@ -208,7 +160,7 @@ fun AddHotelScreen(
                 Button(
                     onClick = { viewModel.saveHotel(onNavigateBack) },
                     modifier = Modifier.weight(1f),
-                    enabled = uiState !is AddHotelUiState.Loading
+                    enabled = uiState !is AddHotelUiState.Loading && !isExtracting
                 ) {
                     if (uiState is AddHotelUiState.Loading) {
                         CircularProgressIndicator(
@@ -217,7 +169,7 @@ fun AddHotelScreen(
                             strokeWidth = 2.dp
                         )
                     } else {
-                        Text("Save & Track")
+                        Text("Save Hotel")
                     }
                 }
             }

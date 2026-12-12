@@ -12,19 +12,19 @@ interface PriceAlertDao {
     @Insert
     suspend fun insertAlert(alert: PriceAlertEntity)
 
-    @Query("SELECT * FROM price_alerts ORDER BY timestamp DESC")
+    @Query("SELECT * FROM price_alerts WHERE isVerified = 1 ORDER BY timestamp DESC")
     fun observeAllAlerts(): Flow<List<PriceAlertEntity>>
 
-    @Query("SELECT * FROM price_alerts WHERE hotelId = :hotelId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM price_alerts WHERE hotelId = :hotelId AND isVerified = 1 ORDER BY timestamp DESC")
     fun observeAlertsForHotel(hotelId: Long): Flow<List<PriceAlertEntity>>
 
-    @Query("SELECT * FROM price_alerts WHERE hotelId = :hotelId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM price_alerts WHERE hotelId = :hotelId AND isVerified = 1 ORDER BY timestamp DESC")
     suspend fun getAlertsForHotelSync(hotelId: Long): List<PriceAlertEntity>
 
     @Query("UPDATE price_alerts SET isRead = 1 WHERE id = :alertId")
     suspend fun markAsRead(alertId: Long)
 
-    @Query("UPDATE price_alerts SET isRead = 1")
+    @Query("UPDATE price_alerts SET isRead = 1 WHERE isVerified = 1")
     suspend fun markAllAsRead()
 
     @Delete

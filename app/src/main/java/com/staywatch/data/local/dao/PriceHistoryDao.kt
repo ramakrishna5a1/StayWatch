@@ -11,9 +11,9 @@ interface PriceHistoryDao {
     @Insert
     suspend fun insertHistory(history: PriceHistoryEntity)
 
-    @Query("SELECT * FROM price_history WHERE hotelId = :hotelId ORDER BY timestamp ASC")
+    @Query("SELECT * FROM price_history WHERE hotelId = :hotelId AND isVerified = 1 ORDER BY timestamp ASC")
     fun observeHistoryForHotel(hotelId: Long): Flow<List<PriceHistoryEntity>>
 
-    @Query("SELECT * FROM price_history WHERE hotelId = :hotelId ORDER BY timestamp ASC")
+    @Query("SELECT * FROM price_history WHERE hotelId = :hotelId AND isVerified = 1 ORDER BY timestamp ASC")
     suspend fun getHistoryForHotel(hotelId: Long): List<PriceHistoryEntity>
 }

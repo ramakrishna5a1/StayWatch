@@ -1,8 +1,10 @@
 package com.staywatch.ui.screen
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,7 +25,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.staywatch.data.local.entity.PriceHistoryEntity
-import com.staywatch.ui.components.DemoModeBanner
+import com.staywatch.ui.components.BookingLinkFields
+import com.staywatch.ui.components.RoomPreferenceField
+import com.staywatch.ui.components.StayDateField
+import com.staywatch.util.BookingLinks
+import com.staywatch.util.bookingLinks
 import com.staywatch.util.HotelInputValidator
 import com.staywatch.ui.viewmodel.DetailsViewModel
 import java.text.SimpleDateFormat
@@ -62,10 +68,11 @@ fun DetailsScreen(
 
     val hotel by viewModel.hotel.collectAsState(initial = null)
     val priceHistory by viewModel.priceHistory.collectAsState(initial = emptyList())
-    val isRefreshing by viewModel.isRefreshing.collectAsState()
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var editSaveError by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     if (showDeleteDialog) {
         AlertDialog(
@@ -94,10 +101,17 @@ fun DetailsScreen(
         if (showEditDialog) {
             EditHotelDialog(
                 hotel = h,
-                onDismiss = { showEditDialog = false },
-                onSave = { name, loc, checkIn, checkOut, guests, room, target, freq ->
-                    viewModel.updateHotel(name, loc, checkIn, checkOut, guests, room, target, freq)
-                    showEditDialog = false
+                onDismiss = { if (!isSaving) { showEditDialog = false; editSaveError = null } },
+                saveError = editSaveError,
+                isSaving = isSaving,
+                onSave = { name, loc, checkIn, checkOut, guests, room, target, freq, links ->
+                    isSaving = true
+                    editSaveError = null
+                    viewModel.updateHotel(
+                        name, loc, checkIn, checkOut, guests, room, target, freq, links,
+                        onSuccess = { isSaving = false; showEditDialog = false },
+                        onError = { isSaving = false; editSaveError = it }
+                    )
                 }
             )
         }
@@ -117,9 +131,6 @@ fun DetailsScreen(
                         IconButton(onClick = { showEditDialog = true }) {
                             Icon(Icons.Rounded.Edit, contentDescription = "Edit Details")
                         }
-                        IconButton(onClick = { viewModel.refreshPrice() }) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Price")
-                        }
                         IconButton(onClick = { showDeleteDialog = true }) {
                             Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
                         }
@@ -128,7 +139,6 @@ fun DetailsScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
-                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
     ) { innerPadding ->
@@ -143,9 +153,10 @@ fun DetailsScreen(
             }
         } else {
             val h = hotel!!
+            val hasPrice = h.isVerifiedPrice && h.isAvailable
             val lowestPrice = priceHistory.filter { it.isAvailable }.minOfOrNull { it.price }
             val sdfTime = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-            val lastCheckedStr = sdfTime.format(Date(h.lastCheckedTime))
+            val lastCheckedStr = if (hasPrice) sdfTime.format(Date(h.lastCheckedTime)) else "Not checked"
 
             LazyColumn(
                 modifier = Modifier
@@ -154,12 +165,6 @@ fun DetailsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                if (isRefreshing) {
-                    item {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                }
-
                 // Header Card with Prices & Availability
                 item {
                     Card(
@@ -188,14 +193,14 @@ fun DetailsScreen(
                                 }
                                 // Availability Badge
                                 Surface(
-                                    color = if (h.isAvailable) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                                    color = if (hasPrice) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant,
                                     shape = MaterialTheme.shapes.small
                                 ) {
                                     Text(
-                                        text = if (h.isAvailable) "Available" else "Sold Out",
+                                        text = if (hasPrice) "Price found" else "Price unavailable",
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSecondary,
+                                        color = if (hasPrice) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -214,7 +219,7 @@ fun DetailsScreen(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
                                     )
                                     Text(
-                                        text = "${h.currency} ${if (h.isAvailable) h.currentPrice else "N/A"}",
+                                        text = if (hasPrice) "${h.currency} ${h.currentPrice}" else "Unavailable",
                                         style = MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -258,31 +263,46 @@ fun DetailsScreen(
                     }
                 }
 
-                // Action Buttons Row: Check Price Now & Open Booking Website
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Button(
-                            onClick = { viewModel.refreshPrice() },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Check Price Now")
-                        }
+                    Text(
+                        text = "Automatic price checks are paused. Open a booking link and confirm your dates and guests on the site; links do not update when you edit this stay.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
-                        OutlinedButton(
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(h.bookingUrl))
-                                context.startActivity(intent)
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Open Website")
+                if (priceHistory.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No verified price history yet. Earlier simulated history is hidden.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                val links = h.bookingLinks()
+                val allLinks = (listOf("Other website" to links.primary) + links.additionalLinks())
+                    .filter { it.second.isNotBlank() }
+                if (allLinks.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            allLinks.forEach { (source, url) ->
+                                OutlinedButton(
+                                    onClick = {
+                                        try {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        } catch (_: ActivityNotFoundException) {
+                                            Toast.makeText(context, "No app can open this link.", Toast.LENGTH_LONG).show()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Open $source")
+                                }
+                            }
                         }
                     }
                 }
@@ -314,7 +334,7 @@ fun DetailsScreen(
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Monitoring Frequency:", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Every ${h.monitoringFrequencyMinutes} mins", fontWeight = FontWeight.Medium)
+                                Text("Paused (${h.monitoringFrequencyMinutes} mins saved)", fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -415,8 +435,11 @@ fun PriceHistoryRow(history: PriceHistoryEntity, currency: String) {
 fun EditHotelDialog(
     hotel: com.staywatch.data.local.entity.TrackedHotelEntity,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, Int, String, Double, Int) -> Unit
+    saveError: String?,
+    isSaving: Boolean,
+    onSave: (String, String, String, String, Int, String, Double, Int, BookingLinks) -> Unit
 ) {
+    var links by remember { mutableStateOf(hotel.bookingLinks()) }
     var hotelName by remember { mutableStateOf(hotel.hotelName) }
     var location by remember { mutableStateOf(hotel.location) }
     var checkInDate by remember { mutableStateOf(hotel.checkInDate) }
@@ -426,6 +449,10 @@ fun EditHotelDialog(
     var targetPrice by remember { mutableStateOf(hotel.targetPrice.toString()) }
     var frequency by remember { mutableStateOf(hotel.monitoringFrequencyMinutes.toString()) }
     var validationError by remember { mutableStateOf<String?>(null) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(validationError, saveError) {
+        if (validationError != null || saveError != null) scrollState.animateScrollTo(0)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -434,16 +461,17 @@ fun EditHotelDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                validationError?.let { error ->
+                (validationError ?: saveError)?.let { error ->
                     Text(
                         text = error,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                BookingLinkFields(links, onChange = { links = it })
                 OutlinedTextField(
                     value = hotelName,
                     onValueChange = { hotelName = it },
@@ -465,27 +493,9 @@ fun EditHotelDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
-                OutlinedTextField(
-                    value = checkInDate,
-                    onValueChange = { checkInDate = it },
-                    label = { Text("Check-in Date (YYYY-MM-DD)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = checkOutDate,
-                    onValueChange = { checkOutDate = it },
-                    label = { Text("Check-out Date (YYYY-MM-DD)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = roomPreference,
-                    onValueChange = { roomPreference = it },
-                    label = { Text("Room Preference") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
+                StayDateField("Check-in", checkInDate, { checkInDate = it }, Modifier.fillMaxWidth())
+                StayDateField("Check-out", checkOutDate, { checkOutDate = it }, Modifier.fillMaxWidth())
+                RoomPreferenceField(roomPreference, { roomPreference = it }, Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = guests,
                     onValueChange = { guests = it },
@@ -496,7 +506,7 @@ fun EditHotelDialog(
                 OutlinedTextField(
                     value = frequency,
                     onValueChange = { frequency = it },
-                    label = { Text("Monitoring Frequency (Minutes)") },
+                    label = { Text("Monitoring Frequency (Minutes, paused)") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -504,8 +514,9 @@ fun EditHotelDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isSaving,
                 onClick = {
-                    validationError = HotelInputValidator.validateStayDetails(
+                    validationError = links.validationError() ?: HotelInputValidator.validateStayDetails(
                         hotelName = hotelName,
                         location = location,
                         checkInDate = checkInDate,
@@ -524,7 +535,8 @@ fun EditHotelDialog(
                             guests.toInt(),
                             roomPreference.trim(),
                             targetPrice.toDouble(),
-                            frequency.toInt()
+                            frequency.toInt(),
+                            links.trimmed()
                         )
                     }
                 }
@@ -533,7 +545,7 @@ fun EditHotelDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text("Cancel")
             }
         }

@@ -9,9 +9,10 @@ import com.staywatch.data.local.StayWatchDatabase
 import com.staywatch.data.local.entity.PriceAlertEntity
 import com.staywatch.data.local.entity.PriceHistoryEntity
 import com.staywatch.data.local.entity.TrackedHotelEntity
-import com.staywatch.data.provider.MockPriceProvider
 import com.staywatch.data.repository.HotelRepository
+import com.staywatch.util.BookingLinks
 import com.staywatch.worker.PriceCheckScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,28 +24,12 @@ class DetailsViewModel(application: Application, val hotelId: Long) : AndroidVie
     private val hotelRepository = HotelRepository(
         hotelDao = database.hotelDao(),
         priceHistoryDao = database.priceHistoryDao(),
-        priceAlertDao = database.priceAlertDao(),
-        monitoringSettingsDao = database.monitoringSettingsDao(),
-        priceProvider = MockPriceProvider()
+        priceAlertDao = database.priceAlertDao()
     )
 
     val hotel: Flow<TrackedHotelEntity?> = hotelRepository.getHotelById(hotelId)
     val priceHistory: Flow<List<PriceHistoryEntity>> = hotelRepository.getPriceHistory(hotelId)
     val alerts: Flow<List<PriceAlertEntity>> = hotelRepository.getAlertsForHotel(hotelId)
-
-    private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-
-    fun refreshPrice() {
-        viewModelScope.launch {
-            _isRefreshing.value = true
-            try {
-                hotelRepository.checkPrice(hotelId)
-            } finally {
-                _isRefreshing.value = false
-            }
-        }
-    }
 
     fun updateHotel(
         hotelName: String,
@@ -54,11 +39,15 @@ class DetailsViewModel(application: Application, val hotelId: Long) : AndroidVie
         guests: Int,
         roomPreference: String,
         targetPrice: Double,
-        monitoringFrequencyMinutes: Int
+        monitoringFrequencyMinutes: Int,
+        links: BookingLinks,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
     ) {
         viewModelScope.launch {
-            val current = hotelRepository.getHotelSync(hotelId)
-            if (current != null) {
+            try {
+                val current = hotelRepository.getHotelSync(hotelId)
+                    ?: throw IllegalStateException("Hotel no longer exists.")
                 val updated = current.copy(
                     hotelName = hotelName,
                     location = location,
@@ -67,14 +56,33 @@ class DetailsViewModel(application: Application, val hotelId: Long) : AndroidVie
                     guests = guests,
                     roomPreference = roomPreference,
                     targetPrice = targetPrice,
-                    monitoringFrequencyMinutes = monitoringFrequencyMinutes
+                    monitoringFrequencyMinutes = monitoringFrequencyMinutes,
+                    isVerifiedPrice = current.isVerifiedPrice &&
+                        current.checkInDate == checkInDate &&
+                        current.checkOutDate == checkOutDate &&
+                        current.guests == guests &&
+                        current.roomPreference == roomPreference &&
+                        current.bookingUrl == links.firstUrl() &&
+                        current.otherUrl == links.primary &&
+                        current.bookingComUrl == links.bookingCom &&
+                        current.oyoUrl == links.oyo &&
+                        current.makeMyTripUrl == links.makeMyTrip &&
+                        current.agodaUrl == links.agoda &&
+                        current.goibiboUrl == links.goibibo,
+                    bookingUrl = links.firstUrl(),
+                    otherUrl = links.primary,
+                    bookingComUrl = links.bookingCom,
+                    oyoUrl = links.oyo,
+                    makeMyTripUrl = links.makeMyTrip,
+                    agodaUrl = links.agoda,
+                    goibiboUrl = links.goibibo
                 )
                 hotelRepository.updateHotel(updated)
-                PriceCheckScheduler.scheduleHotel(
-                    getApplication(),
-                    hotelId,
-                    monitoringFrequencyMinutes
-                )
+                onSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(e.localizedMessage ?: "Unable to save hotel changes.")
             }
         }
     }

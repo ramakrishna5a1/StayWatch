@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.staywatch.data.local.StayWatchDatabase
 import com.staywatch.data.local.entity.PriceAlertEntity
 import com.staywatch.data.local.entity.TrackedHotelEntity
-import com.staywatch.data.provider.MockPriceProvider
 import com.staywatch.data.repository.HotelRepository
 import com.staywatch.data.repository.SettingsRepository
 import com.staywatch.worker.PriceCheckScheduler
@@ -22,9 +21,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val hotelRepository = HotelRepository(
         hotelDao = database.hotelDao(),
         priceHistoryDao = database.priceHistoryDao(),
-        priceAlertDao = database.priceAlertDao(),
-        monitoringSettingsDao = database.monitoringSettingsDao(),
-        priceProvider = MockPriceProvider()
+        priceAlertDao = database.priceAlertDao()
     )
     private val settingsRepository = SettingsRepository(database.monitoringSettingsDao())
 
@@ -42,9 +39,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = emptyList()
         )
 
-    private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-
     fun deleteHotel(hotelId: Long) {
         viewModelScope.launch {
             hotelRepository.deleteHotel(hotelId)
@@ -52,28 +46,4 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun refreshHotel(hotelId: Long) {
-        viewModelScope.launch {
-            _isRefreshing.value = true
-            try {
-                hotelRepository.checkPrice(hotelId)
-            } finally {
-                _isRefreshing.value = false
-            }
-        }
-    }
-
-    fun refreshAll() {
-        viewModelScope.launch {
-            _isRefreshing.value = true
-            try {
-                val currentList = hotels.value
-                for (hotel in currentList) {
-                    hotelRepository.checkPrice(hotel.id)
-                }
-            } finally {
-                _isRefreshing.value = false
-            }
-        }
-    }
 }
