@@ -18,6 +18,9 @@ interface PriceAlertDao {
     @Query("SELECT * FROM price_alerts WHERE hotelId = :hotelId ORDER BY timestamp DESC")
     fun observeAlertsForHotel(hotelId: Long): Flow<List<PriceAlertEntity>>
 
+    @Query("SELECT * FROM price_alerts WHERE hotelId = :hotelId ORDER BY timestamp DESC")
+    suspend fun getAlertsForHotelSync(hotelId: Long): List<PriceAlertEntity>
+
     @Query("UPDATE price_alerts SET isRead = 1 WHERE id = :alertId")
     suspend fun markAsRead(alertId: Long)
 

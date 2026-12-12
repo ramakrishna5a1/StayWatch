@@ -1,6 +1,7 @@
 package com.staywatch.ui.screen
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigation3.runtime.NavEntry
@@ -26,8 +27,15 @@ data object AlertsRoute : StayWatchRoute
 data object SettingsRoute : StayWatchRoute
 
 @Composable
-fun MainScreen() {
-    val backStack = rememberNavBackStack(DashboardRoute)
+fun MainScreen(initialHotelId: Long? = null) {
+    val initialRoutes = remember(initialHotelId) {
+        if (initialHotelId != null) {
+            listOf(DashboardRoute, DetailsRoute(initialHotelId))
+        } else {
+            listOf(DashboardRoute)
+        }
+    }
+    val backStack = rememberNavBackStack(*initialRoutes.toTypedArray())
 
     NavDisplay(
         backStack = backStack,

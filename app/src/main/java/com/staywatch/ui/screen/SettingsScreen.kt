@@ -31,17 +31,31 @@ fun SettingsScreen(
     var thresholdPercent by remember(settings) { mutableStateOf(settings?.priceDropThresholdPercent?.toString() ?: "10.0") }
     var darkMode by remember(settings) { mutableStateOf(settings?.darkMode ?: false) }
 
-    fun saveSettings() {
-        val freq = defaultFrequency.toIntOrNull() ?: 60
-        val threshold = thresholdPercent.toDoubleOrNull() ?: 10.0
+    val currencies = listOf("INR", "USD", "EUR", "GBP", "AUD", "CAD")
+    val frequencies = listOf("15" to "15 mins", "30" to "30 mins", "60" to "1 hour", "120" to "2 hours", "360" to "6 hours", "720" to "12 hours")
+    val thresholds = listOf("5.0" to "5%", "10.0" to "10%", "15.0" to "15%", "20.0" to "20%")
+
+    var currencyExpanded by remember { mutableStateOf(false) }
+    var frequencyExpanded by remember { mutableStateOf(false) }
+    var thresholdExpanded by remember { mutableStateOf(false) }
+
+    fun saveSettings(
+        notif: Boolean = notificationEnabled,
+        curr: String = currency,
+        freq: String = defaultFrequency,
+        thresh: String = thresholdPercent,
+        dark: Boolean = darkMode
+    ) {
+        val f = freq.toIntOrNull() ?: 60
+        val t = thresh.toDoubleOrNull() ?: 10.0
         viewModel.updateSettings(
             MonitoringSettingsEntity(
                 id = 1,
-                notificationEnabled = notificationEnabled,
-                currency = currency,
-                defaultFrequencyMinutes = freq,
-                priceDropThresholdPercent = threshold,
-                darkMode = darkMode
+                notificationEnabled = notif,
+                currency = curr,
+                defaultFrequencyMinutes = f,
+                priceDropThresholdPercent = t,
+                darkMode = dark
             )
         )
     }
@@ -87,7 +101,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Enable Notifications", fontWeight = FontWeight.Bold)
                         Text(
-                            "Receive alerts when prices drop below your target",
+                            "Receive alerts when prices drop below your targets",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -96,46 +110,119 @@ fun SettingsScreen(
                         checked = notificationEnabled,
                         onCheckedChange = {
                             notificationEnabled = it
-                            saveSettings()
+                            saveSettings(notif = it)
                         }
                     )
                 }
             }
 
-            OutlinedTextField(
-                value = currency,
-                onValueChange = {
-                    currency = it
-                    saveSettings()
-                },
-                label = { Text("Default Currency") },
-                leadingIcon = { Icon(Icons.Rounded.AttachMoney, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
+            // Currency Selector Dropdown
+            ExposedDropdownMenuBox(
+                expanded = currencyExpanded,
+                onExpandedChange = { currencyExpanded = !currencyExpanded }
+            ) {
+                OutlinedTextField(
+                    value = currency,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Default Currency") },
+                    leadingIcon = { Icon(Icons.Rounded.AttachMoney, contentDescription = null) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = currencyExpanded) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = currencyExpanded,
+                    onDismissRequest = { currencyExpanded = false }
+                ) {
+                    currencies.forEach { c ->
+                        DropdownMenuItem(
+                            text = { Text(c) },
+                            onClick = {
+                                currency = c
+                                currencyExpanded = false
+                                saveSettings(curr = c)
+                            }
+                        )
+                    }
+                }
+            }
 
-            OutlinedTextField(
-                value = defaultFrequency,
-                onValueChange = {
-                    defaultFrequency = it
-                    saveSettings()
-                },
-                label = { Text("Default Monitoring Frequency (Minutes)") },
-                leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
+            // Default Frequency Dropdown
+            ExposedDropdownMenuBox(
+                expanded = frequencyExpanded,
+                onExpandedChange = { frequencyExpanded = !frequencyExpanded }
+            ) {
+                val currentFreqLabel = frequencies.find { it.first == defaultFrequency }?.second ?: defaultFrequency
+                OutlinedTextField(
+                    value = currentFreqLabel,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Default Monitoring Frequency") },
+                    leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = frequencyExpanded) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = frequencyExpanded,
+                    onDismissRequest = { frequencyExpanded = false }
+                ) {
+                    frequencies.forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                defaultFrequency = value
+                                frequencyExpanded = false
+                                saveSettings(freq = value)
+                            }
+                        )
+                    }
+                }
+            }
 
-            OutlinedTextField(
-                value = thresholdPercent,
-                onValueChange = {
-                    thresholdPercent = it
-                    saveSettings()
-                },
-                label = { Text("Significant Price Drop Threshold (%)") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.TrendingDown, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+            // Price Drop Threshold Dropdown
+            ExposedDropdownMenuBox(
+                expanded = thresholdExpanded,
+                onExpandedChange = { thresholdExpanded = !thresholdExpanded }
+            ) {
+                val currentThreshLabel = thresholds.find { it.first == thresholdPercent }?.second ?: "$thresholdPercent%"
+                OutlinedTextField(
+                    value = currentThreshLabel,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Significant Price Drop Threshold") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.TrendingDown, contentDescription = null) },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = thresholdExpanded) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = thresholdExpanded,
+                    onDismissRequest = { thresholdExpanded = false }
+                ) {
+                    thresholds.forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                thresholdPercent = value
+                                thresholdExpanded = false
+                                saveSettings(thresh = value)
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Appearance",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
             )
 
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -158,7 +245,7 @@ fun SettingsScreen(
                         checked = darkMode,
                         onCheckedChange = {
                             darkMode = it
-                            saveSettings()
+                            saveSettings(dark = it)
                         }
                     )
                 }

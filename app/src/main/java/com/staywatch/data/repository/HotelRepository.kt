@@ -104,12 +104,13 @@ class HotelRepository(
             val previousPrice = hotel.currentPrice
             val dropPercent = if (previousPrice > 0) ((previousPrice - priceResult.price) / previousPrice) * 100 else 0.0
             val significantDrop = priceResult.isAvailable && dropPercent >= thresholdPercent
+            val roomBecameAvailable = !hotel.isAvailable && priceResult.isAvailable
 
-            if (priceDroppedBelowTarget || significantDrop) {
-                val message = if (priceDroppedBelowTarget) {
-                    "Great news! ${hotel.hotelName} price dropped to ${priceResult.price} ${hotel.currency}, which is at or below your target (${hotel.targetPrice})!"
-                } else {
-                    "Price drop alert! ${hotel.hotelName} dropped by ${String.format(Locale.getDefault(), "%.1f", dropPercent)}% to ${priceResult.price} ${hotel.currency}."
+            if (priceDroppedBelowTarget || significantDrop || roomBecameAvailable) {
+                val message = when {
+                    priceDroppedBelowTarget -> "Great news! ${hotel.hotelName} price dropped to ${priceResult.price} ${hotel.currency}, which is at or below your target (${hotel.targetPrice})!"
+                    roomBecameAvailable -> "Good news! ${hotel.hotelName} is now available at ${priceResult.price} ${hotel.currency}."
+                    else -> "Price drop alert! ${hotel.hotelName} dropped by ${String.format(Locale.getDefault(), "%.1f", dropPercent)}% to ${priceResult.price} ${hotel.currency}."
                 }
 
                 priceAlertDao.insertAlert(

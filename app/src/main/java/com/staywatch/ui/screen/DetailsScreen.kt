@@ -1,11 +1,17 @@
 package com.staywatch.ui.screen
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +43,7 @@ fun DetailsScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
 
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
 
     if (showDeleteDialog) {
         AlertDialog(
@@ -61,6 +68,19 @@ fun DetailsScreen(
         )
     }
 
+    hotel?.let { h ->
+        if (showEditDialog) {
+            EditHotelDialog(
+                hotel = h,
+                onDismiss = { showEditDialog = false },
+                onSave = { name, loc, checkIn, checkOut, guests, room, target, freq ->
+                    viewModel.updateHotel(name, loc, checkIn, checkOut, guests, room, target, freq)
+                    showEditDialog = false
+                }
+            )
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -71,6 +91,9 @@ fun DetailsScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showEditDialog = true }) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Details")
+                    }
                     IconButton(onClick = { viewModel.refreshPrice() }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Price")
                     }
@@ -95,6 +118,9 @@ fun DetailsScreen(
             }
         } else {
             val h = hotel!!
+            val lowestPrice = priceHistory.filter { it.isAvailable }.minOfOrNull { it.price } ?: h.currentPrice
+            val sdfTime = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+            val lastCheckedStr = sdfTime.format(Date(h.lastCheckedTime))
 
             LazyColumn(
                 modifier = Modifier
@@ -109,25 +135,49 @@ fun DetailsScreen(
                     }
                 }
 
+                // Header Card with Prices & Availability
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = h.hotelName,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = h.location,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = h.hotelName,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = h.location,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                                // Availability Badge
+                                Surface(
+                                    color = if (h.isAvailable) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                                    shape = MaterialTheme.shapes.small
+                                ) {
+                                    Text(
+                                        text = if (h.isAvailable) "Available" else "Sold Out",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(16.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -139,7 +189,7 @@ fun DetailsScreen(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
                                     )
                                     Text(
-                                        text = "${h.currency} ${if (h.isAvailable) h.currentPrice else "Sold Out"}",
+                                        text = "${h.currency} ${if (h.isAvailable) h.currentPrice else "N/A"}",
                                         style = MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -159,10 +209,60 @@ fun DetailsScreen(
                                     )
                                 }
                             }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Lowest Recorded: ${h.currency} $lowestPrice",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                                Text(
+                                    text = "Checked: $lastCheckedStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
                         }
                     }
                 }
 
+                // Action Buttons Row: Check Price Now & Open Booking Website
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.refreshPrice() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Check Price Now")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(h.bookingUrl))
+                                context.startActivity(intent)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Open Website")
+                        }
+                    }
+                }
+
+                // Booking & Trip Details Card
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -170,7 +270,7 @@ fun DetailsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Booking Details",
+                                text = "Trip & Room Details",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -191,22 +291,43 @@ fun DetailsScreen(
                                 Text("Monitoring Frequency:", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Every ${h.monitoringFrequencyMinutes} mins", fontWeight = FontWeight.Medium)
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "URL: ${h.bookingUrl}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }
 
+                // Price History Header with Trend Indicator
                 item {
-                    Text(
-                        text = "Price History (${priceHistory.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Price History (${priceHistory.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (priceHistory.size >= 2) {
+                            val latest = priceHistory.last().price
+                            val previous = priceHistory[priceHistory.size - 2].price
+                            val diff = latest - previous
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (diff <= 0) Icons.AutoMirrored.Rounded.TrendingDown else Icons.AutoMirrored.Rounded.TrendingUp,
+                                    contentDescription = null,
+                                    tint = if (diff <= 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (diff <= 0) "Trending Down" else "Trending Up",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (diff <= 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
 
                 items(priceHistory) { history ->
@@ -252,4 +373,107 @@ fun PriceHistoryRow(history: PriceHistoryEntity, currency: String) {
             )
         }
     }
+}
+
+@Composable
+fun EditHotelDialog(
+    hotel: com.staywatch.data.local.entity.TrackedHotelEntity,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String, Int, String, Double, Int) -> Unit
+) {
+    var hotelName by remember { mutableStateOf(hotel.hotelName) }
+    var location by remember { mutableStateOf(hotel.location) }
+    var checkInDate by remember { mutableStateOf(hotel.checkInDate) }
+    var checkOutDate by remember { mutableStateOf(hotel.checkOutDate) }
+    var guests by remember { mutableStateOf(hotel.guests.toString()) }
+    var roomPreference by remember { mutableStateOf(hotel.roomPreference) }
+    var targetPrice by remember { mutableStateOf(hotel.targetPrice.toString()) }
+    var frequency by remember { mutableStateOf(hotel.monitoringFrequencyMinutes.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Hotel & Target") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = hotelName,
+                    onValueChange = { hotelName = it },
+                    label = { Text("Hotel Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = location,
+                    onValueChange = { location = it },
+                    label = { Text("Location") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = targetPrice,
+                    onValueChange = { targetPrice = it },
+                    label = { Text("Target Price (${hotel.currency})") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = checkInDate,
+                    onValueChange = { checkInDate = it },
+                    label = { Text("Check-in Date (YYYY-MM-DD)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = checkOutDate,
+                    onValueChange = { checkOutDate = it },
+                    label = { Text("Check-out Date (YYYY-MM-DD)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = roomPreference,
+                    onValueChange = { roomPreference = it },
+                    label = { Text("Room Preference") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = guests,
+                    onValueChange = { guests = it },
+                    label = { Text("Guests") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = frequency,
+                    onValueChange = { frequency = it },
+                    label = { Text("Monitoring Frequency (Minutes)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val g = guests.toIntOrNull() ?: hotel.guests
+                    val t = targetPrice.toDoubleOrNull() ?: hotel.targetPrice
+                    val f = frequency.toIntOrNull() ?: hotel.monitoringFrequencyMinutes
+                    onSave(hotelName, location, checkInDate, checkOutDate, g, roomPreference, t, f)
+                }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }

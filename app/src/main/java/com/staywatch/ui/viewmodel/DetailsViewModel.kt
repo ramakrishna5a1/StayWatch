@@ -42,6 +42,34 @@ class DetailsViewModel(application: Application, val hotelId: Long) : AndroidVie
         }
     }
 
+    fun updateHotel(
+        hotelName: String,
+        location: String,
+        checkInDate: String,
+        checkOutDate: String,
+        guests: Int,
+        roomPreference: String,
+        targetPrice: Double,
+        monitoringFrequencyMinutes: Int
+    ) {
+        viewModelScope.launch {
+            val current = hotelRepository.getHotelSync(hotelId)
+            if (current != null) {
+                val updated = current.copy(
+                    hotelName = hotelName,
+                    location = location,
+                    checkInDate = checkInDate,
+                    checkOutDate = checkOutDate,
+                    guests = guests,
+                    roomPreference = roomPreference,
+                    targetPrice = targetPrice,
+                    monitoringFrequencyMinutes = monitoringFrequencyMinutes
+                )
+                hotelRepository.updateHotel(updated)
+            }
+        }
+    }
+
     fun deleteHotel(onDeleted: () -> Unit) {
         viewModelScope.launch {
             hotelRepository.deleteHotel(hotelId)
