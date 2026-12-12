@@ -11,6 +11,7 @@ import com.staywatch.data.local.entity.PriceHistoryEntity
 import com.staywatch.data.local.entity.TrackedHotelEntity
 import com.staywatch.data.provider.MockPriceProvider
 import com.staywatch.data.repository.HotelRepository
+import com.staywatch.worker.PriceCheckScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,8 +38,11 @@ class DetailsViewModel(application: Application, val hotelId: Long) : AndroidVie
     fun refreshPrice() {
         viewModelScope.launch {
             _isRefreshing.value = true
-            hotelRepository.checkPrice(hotelId)
-            _isRefreshing.value = false
+            try {
+                hotelRepository.checkPrice(hotelId)
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 
@@ -66,6 +70,11 @@ class DetailsViewModel(application: Application, val hotelId: Long) : AndroidVie
                     monitoringFrequencyMinutes = monitoringFrequencyMinutes
                 )
                 hotelRepository.updateHotel(updated)
+                PriceCheckScheduler.scheduleHotel(
+                    getApplication(),
+                    hotelId,
+                    monitoringFrequencyMinutes
+                )
             }
         }
     }
@@ -73,6 +82,7 @@ class DetailsViewModel(application: Application, val hotelId: Long) : AndroidVie
     fun deleteHotel(onDeleted: () -> Unit) {
         viewModelScope.launch {
             hotelRepository.deleteHotel(hotelId)
+            PriceCheckScheduler.cancelHotel(getApplication(), hotelId)
             onDeleted()
         }
     }

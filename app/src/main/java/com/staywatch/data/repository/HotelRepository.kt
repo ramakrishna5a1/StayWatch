@@ -10,7 +10,31 @@ import com.staywatch.data.local.entity.TrackedHotelEntity
 import com.staywatch.data.provider.PriceProvider
 import com.staywatch.data.provider.PriceResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CancellationException
 import java.util.Locale
+
+internal object PriceAlertPolicy {
+    fun shouldCreateAlert(
+        previousPrice: Double,
+        previousAvailability: Boolean,
+        newPrice: Double,
+        newAvailability: Boolean,
+        targetPrice: Double,
+        thresholdPercent: Double
+    ): Boolean {
+        val crossedTarget = previousAvailability &&
+            newAvailability &&
+            previousPrice > targetPrice &&
+            newPrice <= targetPrice
+        val significantDrop = previousAvailability &&
+            newAvailability &&
+            previousPrice > 0.0 &&
+            newPrice < previousPrice &&
+            ((previousPrice - newPrice) / previousPrice) * 100 >= thresholdPercent
+        val becameAvailable = !previousAvailability && newAvailability
+        return crossedTarget || significantDrop || becameAvailable
+    }
+}
 
 class HotelRepository(
     private val hotelDao: HotelDao,
@@ -100,15 +124,25 @@ class HotelRepository(
             val settings = monitoringSettingsDao.getSettings()
             val thresholdPercent = settings?.priceDropThresholdPercent ?: 10.0
 
-            val priceDroppedBelowTarget = priceResult.isAvailable && priceResult.price <= hotel.targetPrice
             val previousPrice = hotel.currentPrice
             val dropPercent = if (previousPrice > 0) ((previousPrice - priceResult.price) / previousPrice) * 100 else 0.0
-            val significantDrop = priceResult.isAvailable && dropPercent >= thresholdPercent
             val roomBecameAvailable = !hotel.isAvailable && priceResult.isAvailable
 
-            if (priceDroppedBelowTarget || significantDrop || roomBecameAvailable) {
+            if (PriceAlertPolicy.shouldCreateAlert(
+                    previousPrice = previousPrice,
+                    previousAvailability = hotel.isAvailable,
+                    newPrice = priceResult.price,
+                    newAvailability = priceResult.isAvailable,
+                    targetPrice = hotel.targetPrice,
+                    thresholdPercent = thresholdPercent
+                )
+            ) {
                 val message = when {
-                    priceDroppedBelowTarget -> "Great news! ${hotel.hotelName} price dropped to ${priceResult.price} ${hotel.currency}, which is at or below your target (${hotel.targetPrice})!"
+                    priceResult.isAvailable &&
+                        hotel.isAvailable &&
+                        previousPrice > hotel.targetPrice &&
+                        priceResult.price <= hotel.targetPrice ->
+                        "Great news! ${hotel.hotelName} price dropped to ${priceResult.price} ${hotel.currency}, which is at or below your target (${hotel.targetPrice})!"
                     roomBecameAvailable -> "Good news! ${hotel.hotelName} is now available at ${priceResult.price} ${hotel.currency}."
                     else -> "Price drop alert! ${hotel.hotelName} dropped by ${String.format(Locale.getDefault(), "%.1f", dropPercent)}% to ${priceResult.price} ${hotel.currency}."
                 }
@@ -124,6 +158,8 @@ class HotelRepository(
             }
 
             Result.success(priceResult)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

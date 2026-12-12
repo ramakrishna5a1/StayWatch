@@ -1,6 +1,8 @@
 package com.staywatch.data.local
 
 import android.content.Context
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -13,9 +15,7 @@ import com.staywatch.data.local.entity.MonitoringSettingsEntity
 import com.staywatch.data.local.entity.PriceAlertEntity
 import com.staywatch.data.local.entity.PriceHistoryEntity
 import com.staywatch.data.local.entity.TrackedHotelEntity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import com.staywatch.util.defaultStayDates
 
 @Database(
     entities = [
@@ -48,11 +48,7 @@ abstract class StayWatchDatabase : RoomDatabase() {
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
-                            INSTANCE?.let { database ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    populateDatabase(database)
-                                }
-                            }
+                            populateDatabase(db)
                         }
                     })
                     .build()
@@ -61,54 +57,44 @@ abstract class StayWatchDatabase : RoomDatabase() {
             }
         }
 
-        private suspend fun populateDatabase(database: StayWatchDatabase) {
-            val hotelDao = database.hotelDao()
-            val priceHistoryDao = database.priceHistoryDao()
-            val settingsDao = database.monitoringSettingsDao()
-
-            // Prepopulate sample hotel as requested:
-            // "The Hosteller Lonavala City Centre", Location: "Lonavala", Check-in: "2026-06-01", Check-out: "2026-06-03", Guests: 1, Room: "Mixed Dormitory", Target price: 700.0, Current price: 850.0, Currency: "INR", Available: true
+        private fun populateDatabase(db: SupportSQLiteDatabase) {
             val currentTime = System.currentTimeMillis()
-            val sampleHotel = TrackedHotelEntity(
-                id = 1L,
-                bookingUrl = "https://www.thehosteller.com/hostels/the-hosteller-lonavala-city-centre",
-                hotelName = "The Hosteller Lonavala City Centre",
-                location = "Lonavala",
-                checkInDate = "2026-06-01",
-                checkOutDate = "2026-06-03",
-                guests = 1,
-                roomPreference = "Mixed Dormitory",
-                targetPrice = 700.0,
-                currentPrice = 850.0,
-                currency = "INR",
-                isAvailable = true,
-                lastCheckedTime = currentTime,
-                monitoringFrequencyMinutes = 60
-            )
+            val dates = defaultStayDates()
+            val hotelValues = ContentValues().apply {
+                put("id", 1L)
+                put("bookingUrl", "https://www.thehosteller.com/hostels/the-hosteller-lonavala-city-centre")
+                put("hotelName", "The Hosteller Lonavala City Centre")
+                put("location", "Lonavala")
+                put("checkInDate", dates.checkIn)
+                put("checkOutDate", dates.checkOut)
+                put("guests", 1)
+                put("roomPreference", "Mixed Dormitory")
+                put("targetPrice", 700.0)
+                put("currentPrice", 850.0)
+                put("currency", "INR")
+                put("isAvailable", true)
+                put("lastCheckedTime", currentTime)
+                put("monitoringFrequencyMinutes", 60)
+            }
+            val hotelId = db.insert("tracked_hotels", SQLiteDatabase.CONFLICT_IGNORE, hotelValues)
 
-            val hotelId = hotelDao.insertHotel(sampleHotel)
+            val historyValues = ContentValues().apply {
+                put("hotelId", hotelId)
+                put("price", 850.0)
+                put("isAvailable", true)
+                put("timestamp", currentTime)
+            }
+            db.insert("price_history", SQLiteDatabase.CONFLICT_IGNORE, historyValues)
 
-            // Initial price history entry
-            priceHistoryDao.insertHistory(
-                PriceHistoryEntity(
-                    hotelId = hotelId,
-                    price = 850.0,
-                    isAvailable = true,
-                    timestamp = currentTime
-                )
-            )
-
-            // Default monitoring settings
-            settingsDao.upsertSettings(
-                MonitoringSettingsEntity(
-                    id = 1,
-                    notificationEnabled = true,
-                    currency = "INR",
-                    defaultFrequencyMinutes = 60,
-                    priceDropThresholdPercent = 10.0,
-                    darkMode = false
-                )
-            )
+            val settingsValues = ContentValues().apply {
+                put("id", 1)
+                put("notificationEnabled", true)
+                put("currency", "INR")
+                put("defaultFrequencyMinutes", 60)
+                put("priceDropThresholdPercent", 10.0)
+                put("darkMode", false)
+            }
+            db.insert("monitoring_settings", SQLiteDatabase.CONFLICT_IGNORE, settingsValues)
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.staywatch.data.local.entity.TrackedHotelEntity
+import com.staywatch.ui.components.DemoModeBanner
 import com.staywatch.ui.viewmodel.DashboardViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -36,39 +37,42 @@ fun DashboardScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.TravelExplore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text("StayWatch", fontWeight = FontWeight.Bold)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onNavigateToAlerts) {
-                        BadgedBox(
-                            badge = {
-                                if (unreadAlertsCount > 0) {
-                                    Badge { Text("$unreadAlertsCount") }
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Rounded.Notifications, contentDescription = "Alerts")
+            Column {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.TravelExplore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text("StayWatch", fontWeight = FontWeight.Bold)
                         }
-                    }
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    actions = {
+                        IconButton(onClick = onNavigateToAlerts) {
+                            BadgedBox(
+                                badge = {
+                                    if (unreadAlertsCount > 0) {
+                                        Badge { Text("$unreadAlertsCount") }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Notifications, contentDescription = "Alerts")
+                            }
+                        }
+                        IconButton(onClick = onNavigateToSettings) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
                 )
-            )
+                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -184,7 +188,23 @@ fun DashboardScreen(
 @Composable
 fun SummaryCard(hotels: List<TrackedHotelEntity>) {
     val targetMetCount = hotels.count { it.isAvailable && it.currentPrice <= it.targetPrice }
-    val totalSavings = hotels.sumOf { if (it.isAvailable && it.currentPrice < it.targetPrice) (it.targetPrice - it.currentPrice) else 0.0 }
+    val savingsByCurrency = hotels
+        .groupBy { it.currency }
+        .mapValues { (_, stays) ->
+            stays.sumOf {
+                if (it.isAvailable && it.currentPrice < it.targetPrice) {
+                    it.targetPrice - it.currentPrice
+                } else {
+                    0.0
+                }
+            }
+        }
+        .filterValues { it > 0.0 }
+        .entries
+        .joinToString(" · ") { (currency, savings) ->
+            "$currency ${String.format(Locale.getDefault(), "%.0f", savings)}"
+        }
+        .ifBlank { "—" }
 
     Card(
         colors = CardDefaults.cardColors(
@@ -223,7 +243,7 @@ fun SummaryCard(hotels: List<TrackedHotelEntity>) {
                 )
                 StatisticItem(
                     label = "Potential Savings",
-                    value = "₹${String.format(Locale.getDefault(), "%.0f", totalSavings)}"
+                    value = savingsByCurrency
                 )
             }
         }

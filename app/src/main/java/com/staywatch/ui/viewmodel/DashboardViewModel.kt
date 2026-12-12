@@ -9,6 +9,7 @@ import com.staywatch.data.local.entity.TrackedHotelEntity
 import com.staywatch.data.provider.MockPriceProvider
 import com.staywatch.data.repository.HotelRepository
 import com.staywatch.data.repository.SettingsRepository
+import com.staywatch.worker.PriceCheckScheduler
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -47,25 +48,32 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteHotel(hotelId: Long) {
         viewModelScope.launch {
             hotelRepository.deleteHotel(hotelId)
+            PriceCheckScheduler.cancelHotel(getApplication(), hotelId)
         }
     }
 
     fun refreshHotel(hotelId: Long) {
         viewModelScope.launch {
             _isRefreshing.value = true
-            hotelRepository.checkPrice(hotelId)
-            _isRefreshing.value = false
+            try {
+                hotelRepository.checkPrice(hotelId)
+            } finally {
+                _isRefreshing.value = false
+            }
         }
     }
 
     fun refreshAll() {
         viewModelScope.launch {
             _isRefreshing.value = true
-            val currentList = hotels.value
-            for (hotel in currentList) {
-                hotelRepository.checkPrice(hotel.id)
+            try {
+                val currentList = hotels.value
+                for (hotel in currentList) {
+                    hotelRepository.checkPrice(hotel.id)
+                }
+            } finally {
+                _isRefreshing.value = false
             }
-            _isRefreshing.value = false
         }
     }
 }

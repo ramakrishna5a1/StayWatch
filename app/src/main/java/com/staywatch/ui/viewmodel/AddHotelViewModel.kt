@@ -7,6 +7,10 @@ import com.staywatch.data.local.StayWatchDatabase
 import com.staywatch.data.local.entity.TrackedHotelEntity
 import com.staywatch.data.provider.MockPriceProvider
 import com.staywatch.data.repository.HotelRepository
+import com.staywatch.util.HotelInputValidator
+import com.staywatch.util.defaultStayDates
+import com.staywatch.worker.PriceCheckScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,15 +26,26 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
         priceProvider = MockPriceProvider()
     )
 
+    private val defaultDates = defaultStayDates()
     var bookingUrl = MutableStateFlow("https://www.thehosteller.com/")
     var hotelName = MutableStateFlow("")
     var location = MutableStateFlow("")
-    var checkInDate = MutableStateFlow("2026-06-01")
-    var checkOutDate = MutableStateFlow("2026-06-03")
+    var checkInDate = MutableStateFlow(defaultDates.checkIn)
+    var checkOutDate = MutableStateFlow(defaultDates.checkOut)
     var guests = MutableStateFlow("1")
     var roomPreference = MutableStateFlow("Mixed Dormitory") // "Mixed Dormitory", "Private Room", "Female Dormitory"
     var targetPrice = MutableStateFlow("1000")
     var monitoringFrequency = MutableStateFlow("60") // minutes
+    var currency = MutableStateFlow("INR")
+
+    init {
+        viewModelScope.launch {
+            database.monitoringSettingsDao().getSettings()?.let { settings ->
+                monitoringFrequency.value = settings.defaultFrequencyMinutes.toString()
+                currency.value = settings.currency
+            }
+        }
+    }
 
     private val _uiState = MutableStateFlow<AddHotelUiState>(AddHotelUiState.Idle)
     val uiState: StateFlow<AddHotelUiState> = _uiState.asStateFlow()
@@ -46,17 +61,27 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
     fun updateMonitoringFrequency(value: String) { monitoringFrequency.value = value }
 
     fun saveHotel(onSuccess: () -> Unit) {
+        val validationError = HotelInputValidator.validate(
+            bookingUrl = bookingUrl.value,
+            hotelName = hotelName.value,
+            location = location.value,
+            checkInDate = checkInDate.value,
+            checkOutDate = checkOutDate.value,
+            guests = guests.value,
+            targetPrice = targetPrice.value,
+            monitoringFrequency = monitoringFrequency.value
+        )
+        if (validationError != null) {
+            _uiState.value = AddHotelUiState.Error(validationError)
+            return
+        }
+
         val name = hotelName.value.trim()
         val loc = location.value.trim()
         val url = bookingUrl.value.trim()
-        val target = targetPrice.value.toDoubleOrNull()
-        val guestCount = guests.value.toIntOrNull() ?: 1
-        val freq = monitoringFrequency.value.toIntOrNull() ?: 60
-
-        if (name.isEmpty() || loc.isEmpty() || url.isEmpty() || target == null) {
-            _uiState.value = AddHotelUiState.Error("Please fill in all required fields with valid values.")
-            return
-        }
+        val target = targetPrice.value.toDouble()
+        val guestCount = guests.value.toInt()
+        val freq = monitoringFrequency.value.toInt()
 
         viewModelScope.launch {
             _uiState.value = AddHotelUiState.Loading
@@ -72,14 +97,17 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
                     roomPreference = roomPreference.value,
                     targetPrice = target,
                     currentPrice = initialPrice,
-                    currency = "INR",
+                    currency = currency.value,
                     isAvailable = true,
                     lastCheckedTime = System.currentTimeMillis(),
                     monitoringFrequencyMinutes = freq
                 )
-                hotelRepository.addHotel(entity)
+                val hotelId = hotelRepository.addHotel(entity)
+                PriceCheckScheduler.scheduleHotel(getApplication(), hotelId, freq)
                 _uiState.value = AddHotelUiState.Success
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = AddHotelUiState.Error(e.localizedMessage ?: "Failed to save hotel")
             }

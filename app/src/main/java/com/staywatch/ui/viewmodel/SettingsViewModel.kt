@@ -25,7 +25,6 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun updateSettings(newSettings: MonitoringSettingsEntity) {
         viewModelScope.launch {
             settingsRepository.updateSettings(newSettings)
-            com.staywatch.StayWatchApplication.updateWorkFrequency(getApplication(), newSettings.defaultFrequencyMinutes)
         }
     }
 }

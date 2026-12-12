@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.staywatch.data.local.entity.PriceHistoryEntity
+import com.staywatch.ui.components.DemoModeBanner
+import com.staywatch.util.HotelInputValidator
 import com.staywatch.ui.viewmodel.DetailsViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -83,28 +85,31 @@ fun DetailsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(hotel?.hotelName ?: "Hotel Details", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showEditDialog = true }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Details")
-                    }
-                    IconButton(onClick = { viewModel.refreshPrice() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Price")
-                    }
-                    IconButton(onClick = { showDeleteDialog = true }) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+            Column {
+                TopAppBar(
+                    title = { Text(hotel?.hotelName ?: "Hotel Details", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showEditDialog = true }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit Details")
+                        }
+                        IconButton(onClick = { viewModel.refreshPrice() }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Price")
+                        }
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
                 )
-            )
+                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
         }
     ) { innerPadding ->
         if (hotel == null) {
@@ -389,6 +394,7 @@ fun EditHotelDialog(
     var roomPreference by remember { mutableStateOf(hotel.roomPreference) }
     var targetPrice by remember { mutableStateOf(hotel.targetPrice.toString()) }
     var frequency by remember { mutableStateOf(hotel.monitoringFrequencyMinutes.toString()) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -400,6 +406,13 @@ fun EditHotelDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                validationError?.let { error ->
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 OutlinedTextField(
                     value = hotelName,
                     onValueChange = { hotelName = it },
@@ -461,10 +474,28 @@ fun EditHotelDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val g = guests.toIntOrNull() ?: hotel.guests
-                    val t = targetPrice.toDoubleOrNull() ?: hotel.targetPrice
-                    val f = frequency.toIntOrNull() ?: hotel.monitoringFrequencyMinutes
-                    onSave(hotelName, location, checkInDate, checkOutDate, g, roomPreference, t, f)
+                    validationError = HotelInputValidator.validateStayDetails(
+                        hotelName = hotelName,
+                        location = location,
+                        checkInDate = checkInDate,
+                        checkOutDate = checkOutDate,
+                        guests = guests,
+                        targetPrice = targetPrice,
+                        monitoringFrequency = frequency
+                    ) ?: if (roomPreference.isBlank()) "Enter a room preference." else null
+
+                    if (validationError == null) {
+                        onSave(
+                            hotelName.trim(),
+                            location.trim(),
+                            checkInDate,
+                            checkOutDate,
+                            guests.toInt(),
+                            roomPreference.trim(),
+                            targetPrice.toDouble(),
+                            frequency.toInt()
+                        )
+                    }
                 }
             ) {
                 Text("Save")

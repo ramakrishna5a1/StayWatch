@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.staywatch.ui.components.DemoModeBanner
 import com.staywatch.ui.viewmodel.AddHotelUiState
 import com.staywatch.ui.viewmodel.AddHotelViewModel
 
@@ -32,6 +33,7 @@ fun AddHotelScreen(
     val roomPreference by viewModel.roomPreference.collectAsState()
     val targetPrice by viewModel.targetPrice.collectAsState()
     val monitoringFrequency by viewModel.monitoringFrequency.collectAsState()
+    val currency by viewModel.currency.collectAsState()
 
     val uiState by viewModel.uiState.collectAsState()
 
@@ -40,17 +42,20 @@ fun AddHotelScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Track New Hotel", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+            Column {
+                TopAppBar(
+                    title = { Text("Track New Hotel", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
                 )
-            )
+                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
         }
     ) { innerPadding ->
         Column(
@@ -170,7 +175,7 @@ fun AddHotelScreen(
             OutlinedTextField(
                 value = targetPrice,
                 onValueChange = viewModel::updateTargetPrice,
-                label = { Text("Target Price (₹) *") },
+                label = { Text("Target Price ($currency) *") },
                 leadingIcon = { Icon(Icons.Rounded.AttachMoney, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),

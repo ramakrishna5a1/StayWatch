@@ -1,8 +1,12 @@
 package com.staywatch.ui.screen
 
+import android.Manifest
+import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
@@ -11,9 +15,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.staywatch.ui.components.DemoModeBanner
+import com.staywatch.util.NotificationHelper
 import com.staywatch.data.local.entity.MonitoringSettingsEntity
 import com.staywatch.ui.viewmodel.SettingsViewModel
 
@@ -24,8 +31,15 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit
 ) {
     val settings by viewModel.settings.collectAsState()
+    val context = LocalContext.current
 
-    var notificationEnabled by remember(settings) { mutableStateOf(settings?.notificationEnabled ?: true) }
+    var notificationEnabled by remember(settings) {
+        mutableStateOf(
+            (settings?.notificationEnabled ?: true) &&
+                NotificationHelper.hasNotificationPermission(context)
+        )
+    }
+    var notificationPermissionDenied by remember { mutableStateOf(false) }
     var currency by remember(settings) { mutableStateOf(settings?.currency ?: "INR") }
     var defaultFrequency by remember(settings) { mutableStateOf(settings?.defaultFrequencyMinutes?.toString() ?: "60") }
     var thresholdPercent by remember(settings) { mutableStateOf(settings?.priceDropThresholdPercent?.toString() ?: "10.0") }
@@ -60,19 +74,30 @@ fun SettingsScreen(
         )
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationEnabled = granted
+        notificationPermissionDenied = !granted
+        saveSettings(notif = granted)
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+            Column {
+                TopAppBar(
+                    title = { Text("Settings", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
                 )
-            )
+                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
         }
     ) { innerPadding ->
         Column(
@@ -109,11 +134,29 @@ fun SettingsScreen(
                     Switch(
                         checked = notificationEnabled,
                         onCheckedChange = {
-                            notificationEnabled = it
-                            saveSettings(notif = it)
+                            notificationPermissionDenied = false
+                            if (!it) {
+                                notificationEnabled = false
+                                saveSettings(notif = false)
+                            } else if (
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !NotificationHelper.hasNotificationPermission(context)
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                notificationEnabled = true
+                                saveSettings(notif = true)
+                            }
                         }
                     )
                 }
+            }
+            if (notificationPermissionDenied) {
+                Text(
+                    text = "Notification permission was denied. Allow it in Android app settings to receive alerts.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             // Currency Selector Dropdown
@@ -148,6 +191,11 @@ fun SettingsScreen(
                     }
                 }
             }
+            Text(
+                text = "Used for new tracked stays; existing prices are not converted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Default Frequency Dropdown
             ExposedDropdownMenuBox(
@@ -182,6 +230,11 @@ fun SettingsScreen(
                     }
                 }
             }
+            Text(
+                text = "This default is used for new tracked stays. Existing stays keep their own frequency.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Price Drop Threshold Dropdown
             ExposedDropdownMenuBox(

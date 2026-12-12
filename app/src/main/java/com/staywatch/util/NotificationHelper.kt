@@ -80,10 +80,6 @@ object NotificationHelper {
             .setAutoCancel(true)
             .build()
 
-        try {
-            NotificationManagerCompat.from(context).notify(alertId.toInt(), notification)
-        } catch (e: SecurityException) {
-            // Handle security exception if permission revoked
-        }
+        NotificationManagerCompat.from(context).notify(alertId.toInt(), notification)
     }
 }

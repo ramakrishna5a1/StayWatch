@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.staywatch.data.local.entity.PriceAlertEntity
+import com.staywatch.ui.components.DemoModeBanner
 import com.staywatch.ui.viewmodel.AlertsViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -28,24 +29,27 @@ fun AlertsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Price Alerts", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (alerts.isNotEmpty()) {
-                        TextButton(onClick = { viewModel.markAllAsRead() }) {
-                            Text("Mark all read")
+            Column {
+                TopAppBar(
+                    title = { Text("Price Alerts", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    actions = {
+                        if (alerts.isNotEmpty()) {
+                            TextButton(onClick = { viewModel.markAllAsRead() }) {
+                                Text("Mark all read")
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
                 )
-            )
+                DemoModeBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
         }
     ) { innerPadding ->
         Box(
