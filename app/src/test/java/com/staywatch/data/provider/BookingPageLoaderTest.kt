@@ -47,5 +47,26 @@ class BookingPageLoaderTest {
         } finally {
             server.stop(0)
         }
+
+        @Test
+        fun reportsBrowserVerificationInsteadOfClaimingHotelDetailsWereLoaded() = runBlocking {
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/") { exchange ->
+                val body = """<div id="challenge-container"></div><noscript>Verify that you're not a robot.</noscript>""".toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            server.start()
+            try {
+                val result = BookingPageLoader().load("http://127.0.0.1:${server.address.port}/?checkin=2030-05-01".toHttpUrl())
+                assertEquals("2030-05-01", result.details.checkIn)
+                assertEquals(
+                    "The site requires browser verification. Open the link in your browser and enter missing details manually.",
+                    result.pageError
+                )
+            } finally {
+                server.stop(0)
+            }
+        }
     }
 }

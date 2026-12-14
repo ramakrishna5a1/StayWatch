@@ -7,6 +7,32 @@ import org.junit.Test
 
 class BookingLinksTest {
     @Test
+    fun detectsSourceFromHostIncludingShareLinksAndAvoidsImpersonators() {
+        val cases = mapOf(
+            "https://www.booking.com/Share-example" to BookingSource.BOOKING,
+            "https://booking.com.example.org/hotel" to BookingSource.OTHER,
+            "https://www.oyorooms.com/hotel" to BookingSource.OYO,
+            "https://www.oyo.com/hotel" to BookingSource.OYO,
+            "https://m.makemytrip.com/hotel" to BookingSource.MAKEMYTRIP,
+            "https://www.agoda.com/hotel" to BookingSource.AGODA,
+            "https://www.goibibo.com/hotel" to BookingSource.GOIBIBO,
+            "https://example.com/hotel" to BookingSource.OTHER,
+            "not a url %" to BookingSource.OTHER
+        )
+        cases.forEach { (url, source) -> assertEquals(source, BookingSource.fromUrl(url)) }
+    }
+
+    @Test
+    fun addingAndRemovingSourcesDoesNotAffectOtherLinks() {
+        val links = BookingLinks()
+            .with(BookingSource.BOOKING, "https://booking.com/hotel")
+            .with(BookingSource.AGODA, "https://agoda.com/hotel")
+        val updated = links.with(BookingSource.BOOKING, "")
+        assertEquals("", updated.bookingCom)
+        assertEquals("https://agoda.com/hotel", updated.agoda)
+    }
+
+    @Test
     fun acceptsAnySingleSourceAndRejectsEmptyOrInvalidLinks() {
         assertEquals("Enter at least one booking URL.", BookingLinks().validationError())
         val links = listOf(

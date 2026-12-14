@@ -28,6 +28,7 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
 
     private val defaultDates = defaultStayDates()
     var bookingLinks = MutableStateFlow(BookingLinks())
+    val bookingLinkDraft = MutableStateFlow("")
     var hotelName = MutableStateFlow("")
     var location = MutableStateFlow("")
     var checkInDate = MutableStateFlow(defaultDates.checkIn)
@@ -54,7 +55,15 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
     private val _extractStatus = MutableStateFlow<String?>(null)
     val extractStatus: StateFlow<String?> = _extractStatus.asStateFlow()
 
-    fun updateBookingLinks(value: BookingLinks) { bookingLinks.value = value }
+    fun updateBookingLinks(value: BookingLinks) {
+        bookingLinks.value = value
+        _extractStatus.value = null
+        if (_uiState.value is AddHotelUiState.Error) _uiState.value = AddHotelUiState.Idle
+    }
+    fun updateBookingLinkDraft(value: String) {
+        bookingLinkDraft.value = value
+        if (_uiState.value is AddHotelUiState.Error) _uiState.value = AddHotelUiState.Idle
+    }
     fun updateHotelName(value: String) { hotelName.value = value }
     fun updateLocation(value: String) { location.value = value }
     fun updateCheckInDate(value: String) { checkInDate.value = value }
@@ -89,7 +98,7 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
             try {
                 val result = bookingPageLoader.load(url)
                 if (bookingLinks.value != originalLinks) {
-                    _extractStatus.value = "Booking links changed while loading. Tap the wand again to retry."
+                    _extractStatus.value = "Booking links changed while loading. Add the link again to retry."
                     return@launch
                 }
                 val filled = mutableListOf<String>()
@@ -113,7 +122,7 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
 
                 _extractStatus.value = listOfNotNull(
                     result.pageError,
-                    if (filled.isEmpty()) "No supported details were filled." else "Filled: ${filled.joinToString()}.",
+                    if (filled.isEmpty()) "Link added. No supported details were filled." else "Link added. Filled: ${filled.joinToString()}.",
                     if (keptEdits) "Fields you edited while loading were kept." else null,
                     "Review all details; target price and monitoring frequency are not imported."
                 ).joinToString(" ")
@@ -124,6 +133,10 @@ class AddHotelViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun saveHotel(onSuccess: () -> Unit) {
+        if (bookingLinkDraft.value.isNotBlank()) {
+            _uiState.value = AddHotelUiState.Error("Add the pasted booking link or clear the field before saving.")
+            return
+        }
         val links = bookingLinks.value.trimmed()
         val validationError = links.validationError() ?: HotelInputValidator.validateStayDetails(
             hotelName = hotelName.value,

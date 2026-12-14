@@ -27,6 +27,7 @@ fun AddHotelScreen(
     onNavigateBack: () -> Unit
 ) {
     val bookingLinks by viewModel.bookingLinks.collectAsState()
+    val bookingLinkDraft by viewModel.bookingLinkDraft.collectAsState()
     val hotelName by viewModel.hotelName.collectAsState()
     val location by viewModel.location.collectAsState()
     val checkInDate by viewModel.checkInDate.collectAsState()
@@ -87,6 +88,8 @@ fun AddHotelScreen(
             BookingLinkFields(
                 bookingLinks,
                 viewModel::updateBookingLinks,
+                draft = bookingLinkDraft,
+                onDraftChange = viewModel::updateBookingLinkDraft,
                 onExtract = viewModel::extractBookingDetails,
                 isExtracting = isExtracting,
                 extractStatus = extractStatus

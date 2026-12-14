@@ -1,5 +1,9 @@
 package com.staywatch.ui.screen
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,9 +12,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,12 +32,37 @@ fun DashboardScreen(
     onNavigateToAddHotel: () -> Unit,
     onNavigateToDetails: (Long) -> Unit,
     onNavigateToAlerts: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    onNavigateToRides: () -> Unit
 ) {
+    val context = LocalContext.current
     val hotels by viewModel.hotels.collectAsState()
     val alerts by viewModel.alerts.collectAsState()
+    var showDirectionsDialog by rememberSaveable { mutableStateOf(false) }
 
     val unreadAlertsCount = alerts.count { !it.isRead }
+
+    if (showDirectionsDialog) {
+        DestinationDirectionsDialog(
+            onDismiss = { showDirectionsDialog = false },
+            onNavigate = { destination ->
+                val uri = destinationDirectionsUri(destination)
+                try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.maps")
+                    )
+                    showDirectionsDialog = false
+                } catch (_: ActivityNotFoundException) {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        showDirectionsDialog = false
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "No app can open Google Maps.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -50,6 +81,12 @@ fun DashboardScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onNavigateToRides) {
+                            Icon(Icons.Rounded.Route, contentDescription = "My rides")
+                        }
+                        IconButton(onClick = { showDirectionsDialog = true }) {
+                            Icon(Icons.Rounded.Directions, contentDescription = "Directions to a destination")
+                        }
                         IconButton(onClick = onNavigateToAlerts) {
                             BadgedBox(
                                 badge = {
@@ -175,6 +212,55 @@ fun DashboardScreen(
             }
         }
     }
+}
+
+internal fun destinationDirectionsUri(destination: String): Uri =
+    Uri.Builder()
+        .scheme("https")
+        .authority("www.google.com")
+        .appendPath("maps")
+        .appendPath("dir")
+        .appendPath("")
+        .appendQueryParameter("api", "1")
+        .appendQueryParameter("destination", destination)
+        .build()
+
+@Composable
+internal fun DestinationDirectionsDialog(
+    onDismiss: () -> Unit,
+    onNavigate: (String) -> Unit
+) {
+    var destination by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Directions") },
+        text = {
+            Column {
+                Text("Enter a destination to open directions in Google Maps.")
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = destination,
+                    onValueChange = { destination = it },
+                    label = { Text("Destination") },
+                    placeholder = { Text("Place or address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = destination.isNotBlank(),
+                onClick = { onNavigate(destination.trim()) }
+            ) {
+                Text("Open directions")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

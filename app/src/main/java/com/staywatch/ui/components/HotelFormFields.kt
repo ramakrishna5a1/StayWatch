@@ -2,11 +2,14 @@ package com.staywatch.ui.components
 
 import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -18,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.staywatch.data.provider.BookingDetailsExtractor
 import com.staywatch.util.BookingLinks
+import com.staywatch.util.BookingSource
+import com.staywatch.util.HotelInputValidator
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -36,92 +42,95 @@ import java.util.Locale
 fun BookingLinkFields(
     links: BookingLinks,
     onChange: (BookingLinks) -> Unit,
+    draft: String,
+    onDraftChange: (String) -> Unit,
     onExtract: ((String) -> Unit)? = null,
     isExtracting: Boolean = false,
     extractStatus: String? = null
 ) {
+    var error by remember { mutableStateOf<String?>(null) }
+    var pendingReplacement by remember { mutableStateOf<Pair<BookingSource, String>?>(null) }
+    fun addLink(source: BookingSource, url: String) {
+        onChange(links.with(source, url))
+        onDraftChange("")
+        error = null
+        onExtract?.invoke(url)
+    }
+
+    pendingReplacement?.let { (source, url) ->
+        AlertDialog(
+            onDismissRequest = { pendingReplacement = null },
+            title = { Text("Replace ${source.label} link?") },
+            text = { Text("Only one link per source can be saved. The existing ${source.label} link will be replaced.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingReplacement = null
+                    addLink(source, url)
+                }) { Text("Replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingReplacement = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     Column {
         Text("Booking links", style = MaterialTheme.typography.titleSmall)
         Text(
-            "Enter at least one link after selecting your dates and room on the site. Editing dates here does not update those links.",
+            "Paste a link and add it. The source is detected automatically. Editing dates here does not update saved links.",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 8.dp)
         )
         if (onExtract != null) {
             Text(
-                "Tap the wand beside a link to replace recognized hotel and stay details. Review the results.",
+                "Adding a link also tries to fill hotel and stay details. Review the results.",
                 style = MaterialTheme.typography.bodySmall
             )
             if (isExtracting) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             extractStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
-        BookingUrlField(
-            value = links.primary,
-            onValueChange = { onChange(links.copy(primary = it)) },
-            label = "Other booking URL (optional)",
-            onExtract = onExtract,
-            isExtracting = isExtracting
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { onDraftChange(it); error = null },
+            label = { Text("Booking URL") },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !isExtracting,
+            singleLine = true,
+            isError = error != null,
+            supportingText = error?.let { message -> { Text(message) } }
         )
-        BookingUrlField(
-            value = links.bookingCom,
-            onValueChange = { onChange(links.copy(bookingCom = it)) },
-            label = "Booking.com URL (optional)",
-            onExtract = onExtract,
-            isExtracting = isExtracting
-        )
-        BookingUrlField(
-            value = links.oyo,
-            onValueChange = { onChange(links.copy(oyo = it)) },
-            label = "OYO URL (optional)",
-            onExtract = onExtract,
-            isExtracting = isExtracting
-        )
-        BookingUrlField(
-            value = links.makeMyTrip,
-            onValueChange = { onChange(links.copy(makeMyTrip = it)) },
-            label = "MakeMyTrip URL (optional)",
-            onExtract = onExtract,
-            isExtracting = isExtracting
-        )
-        BookingUrlField(
-            value = links.agoda,
-            onValueChange = { onChange(links.copy(agoda = it)) },
-            label = "Agoda URL (optional)",
-            onExtract = onExtract,
-            isExtracting = isExtracting
-        )
-        BookingUrlField(
-            value = links.goibibo,
-            onValueChange = { onChange(links.copy(goibibo = it)) },
-            label = "Goibibo URL (optional)",
-            onExtract = onExtract,
-            isExtracting = isExtracting
-        )
-    }
-}
+        Button(
+            onClick = {
+                val url = draft.trim()
+                error = HotelInputValidator.validateBookingUrl(url)
+                if (error == null) {
+                    val source = BookingSource.fromUrl(url)
+                    if (links.get(source).isNotBlank() && links.get(source) != url) {
+                        pendingReplacement = source to url
+                    } else {
+                        addLink(source, url)
+                    }
+                }
+            },
+            enabled = draft.isNotBlank() && !isExtracting,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (onExtract == null) "Add link" else "Add link & fill details") }
 
-@Composable
-private fun BookingUrlField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    onExtract: ((String) -> Unit)?,
-    isExtracting: Boolean
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        trailingIcon = if (onExtract == null) null else {
-            {
-                IconButton(onClick = { onExtract(value) }, enabled = value.isNotBlank() && !isExtracting) {
-                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Fill details from $label")
+        BookingSource.entries.filter { links.get(it).isNotBlank() }.forEach { source ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(source.label, style = MaterialTheme.typography.labelLarge)
+                    Text(links.get(source), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                }
+                IconButton(
+                    onClick = { onChange(links.with(source, "")) },
+                    enabled = !isExtracting
+                ) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "Remove ${source.label} link")
                 }
             }
-        },
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true
-    )
+        }
+    }
 }
 
 @Composable

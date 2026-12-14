@@ -26,6 +26,9 @@ data object AlertsRoute : StayWatchRoute
 @Serializable
 data object SettingsRoute : StayWatchRoute
 
+@Serializable
+data object RidesRoute : StayWatchRoute
+
 @Composable
 fun MainScreen(initialHotelId: Long? = null) {
     val initialRoutes = remember(initialHotelId) {
@@ -47,7 +50,8 @@ fun MainScreen(initialHotelId: Long? = null) {
                             onNavigateToAddHotel = { backStack.add(AddHotelRoute()) },
                             onNavigateToDetails = { hotelId -> backStack.add(DetailsRoute(hotelId)) },
                             onNavigateToAlerts = { backStack.add(AlertsRoute) },
-                            onNavigateToSettings = { backStack.add(SettingsRoute) }
+                            onNavigateToSettings = { backStack.add(SettingsRoute) },
+                            onNavigateToRides = { backStack.add(RidesRoute) }
                         )
                     }
                     is AddHotelRoute -> {
@@ -70,6 +74,9 @@ fun MainScreen(initialHotelId: Long? = null) {
                         SettingsScreen(
                             onNavigateBack = { backStack.removeLastOrNull() }
                         )
+                    }
+                    is RidesRoute -> {
+                        RidesScreen(onNavigateBack = { backStack.removeLastOrNull() })
                     }
                 }
             }

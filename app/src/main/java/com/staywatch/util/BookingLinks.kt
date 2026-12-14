@@ -1,6 +1,33 @@
 package com.staywatch.util
 
 import com.staywatch.data.local.entity.TrackedHotelEntity
+import java.net.URI
+import java.net.URISyntaxException
+import java.util.Locale
+
+enum class BookingSource(val label: String) {
+    OTHER("Other"), BOOKING("Booking.com"), OYO("OYO"),
+    MAKEMYTRIP("MakeMyTrip"), AGODA("Agoda"), GOIBIBO("Goibibo");
+
+    companion object {
+        fun fromUrl(url: String): BookingSource {
+            val host = try {
+                URI(url.trim()).host?.lowercase(Locale.ROOT)
+            } catch (_: URISyntaxException) {
+                null
+            } ?: return OTHER
+            fun matches(domain: String) = host == domain || host.endsWith(".$domain")
+            return when {
+                matches("booking.com") -> BOOKING
+                matches("oyo.com") || matches("oyorooms.com") -> OYO
+                matches("makemytrip.com") -> MAKEMYTRIP
+                matches("agoda.com") -> AGODA
+                matches("goibibo.com") -> GOIBIBO
+                else -> OTHER
+            }
+        }
+    }
+}
 
 data class BookingLinks(
     val primary: String = "",
@@ -10,6 +37,24 @@ data class BookingLinks(
     val agoda: String = "",
     val goibibo: String = ""
 ) {
+    fun get(source: BookingSource): String = when (source) {
+        BookingSource.OTHER -> primary
+        BookingSource.BOOKING -> bookingCom
+        BookingSource.OYO -> oyo
+        BookingSource.MAKEMYTRIP -> makeMyTrip
+        BookingSource.AGODA -> agoda
+        BookingSource.GOIBIBO -> goibibo
+    }
+
+    fun with(source: BookingSource, url: String): BookingLinks = when (source) {
+        BookingSource.OTHER -> copy(primary = url)
+        BookingSource.BOOKING -> copy(bookingCom = url)
+        BookingSource.OYO -> copy(oyo = url)
+        BookingSource.MAKEMYTRIP -> copy(makeMyTrip = url)
+        BookingSource.AGODA -> copy(agoda = url)
+        BookingSource.GOIBIBO -> copy(goibibo = url)
+    }
+
     fun validationError(): String? {
         val links = listOf("Other" to primary) + additionalLinks()
         if (links.all { it.second.isBlank() }) return "Enter at least one booking URL."

@@ -48,10 +48,17 @@ class BookingPageLoader(
                                         }
                                         content.toString()
                                     }
-                                    val details = urlDetails
-                                        .withFallback(BookingDetailsExtractor.fromUrl(it.request.url))
-                                        .withFallback(BookingDetailsExtractor.fromHtml(html))
-                                    BookingPageResult(details)
+                                    val details = urlDetails.withFallback(BookingDetailsExtractor.fromUrl(it.request.url))
+                                    if (html.contains("id=\"challenge-container\"", ignoreCase = true) &&
+                                        html.contains("not a robot", ignoreCase = true)
+                                    ) {
+                                        BookingPageResult(
+                                            details,
+                                            "The site requires browser verification. Open the link in your browser and enter missing details manually."
+                                        )
+                                    } else {
+                                        BookingPageResult(details.withFallback(BookingDetailsExtractor.fromHtml(html)))
+                                    }
                                 }
                             }
                         }

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -440,6 +441,7 @@ fun EditHotelDialog(
     onSave: (String, String, String, String, Int, String, Double, Int, BookingLinks) -> Unit
 ) {
     var links by remember { mutableStateOf(hotel.bookingLinks()) }
+    var linkDraft by rememberSaveable { mutableStateOf("") }
     var hotelName by remember { mutableStateOf(hotel.hotelName) }
     var location by remember { mutableStateOf(hotel.location) }
     var checkInDate by remember { mutableStateOf(hotel.checkInDate) }
@@ -471,7 +473,10 @@ fun EditHotelDialog(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                BookingLinkFields(links, onChange = { links = it })
+                BookingLinkFields(
+                    links, onChange = { links = it },
+                    draft = linkDraft, onDraftChange = { linkDraft = it }
+                )
                 OutlinedTextField(
                     value = hotelName,
                     onValueChange = { hotelName = it },
@@ -516,7 +521,9 @@ fun EditHotelDialog(
             Button(
                 enabled = !isSaving,
                 onClick = {
-                    validationError = links.validationError() ?: HotelInputValidator.validateStayDetails(
+                    validationError = (if (linkDraft.isNotBlank()) {
+                        "Add the pasted booking link or clear the field before saving."
+                    } else null) ?: links.validationError() ?: HotelInputValidator.validateStayDetails(
                         hotelName = hotelName,
                         location = location,
                         checkInDate = checkInDate,
