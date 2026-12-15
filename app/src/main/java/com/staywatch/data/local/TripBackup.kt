@@ -14,10 +14,12 @@ data class TripBackupTrip(
     val name: String,
     val stays: List<TripBackupStay>,
     val fuelExpenses: List<TripBackupFuel> = emptyList(),
-    val placeExpenses: List<TripBackupExpense> = emptyList()
+    val placeExpenses: List<TripBackupExpense> = emptyList(),
+    val checklist: List<TripBackupChecklistItem>? = null
 )
 data class TripBackupFuel(val date: String, val amountPaise: Long, val placeIndex: Int? = null)
 data class TripBackupExpense(val placeIndex: Int, val date: String, val category: String, val description: String, val amountPaise: Long)
+data class TripBackupChecklistItem(val title: String, val isChecked: Boolean)
 data class TripBackupStay(
     val place: String,
     val fromDate: String,
@@ -37,7 +39,7 @@ object TripBackup {
         .adapter(TripBackupFile::class.java).failOnUnknown()
 
     fun encode(trips: List<TripExport>): String {
-        val json = adapter.toJson(TripBackupFile(3, trips.map { trip ->
+        val json = adapter.toJson(TripBackupFile(4, trips.map { trip ->
             val placeIndexes = trip.stays.mapIndexed { index, stay -> stay.id to index }.toMap()
             require(placeIndexes.size == trip.stays.size) { "Duplicate place identifiers." }
             TripBackupTrip(trip.name, trip.stays.map { stay ->
@@ -50,7 +52,7 @@ object TripBackup {
                 TripBackupFuel(fuel.date, fuel.amountPaise, fuel.stayId?.let { requireNotNull(placeIndexes[it]) })
             }, trip.placeExpenses.map { expense ->
                 TripBackupExpense(requireNotNull(placeIndexes[expense.stayId]), expense.date, expense.category, expense.description, expense.amountPaise)
-            })
+            }, trip.checklist.map { TripBackupChecklistItem(it.title, it.isChecked) })
         }))
         decode(json)
         return json
@@ -63,14 +65,16 @@ object TripBackup {
             require(reader.peek() == JsonReader.Token.END_DOCUMENT) { "Unexpected content after backup." }
         }
         val backup = requireNotNull(adapter.fromJson(json)) { "Backup file is empty." }
-        require(backup.version in 1..3) { "Unsupported backup version." }
+        require(backup.version in 1..4) { "Unsupported backup version." }
         require(backup.trips.size <= 1000 && backup.trips.sumOf { it.stays.size } <= 10000 &&
             backup.trips.sumOf { it.fuelExpenses.size } <= 10000 &&
-            backup.trips.sumOf { it.placeExpenses.size } <= 10000) {
+            backup.trips.sumOf { it.placeExpenses.size } <= 10000 &&
+            backup.trips.sumOf { it.checklist?.size ?: 0 } <= 10000) {
             "Backup contains too many entries."
         }
         return backup.trips.map { trip ->
             require(trip.name.isNotBlank()) { "A trip name is missing." }
+            require(backup.version >= 4 || trip.checklist == null) { "Checklist is not supported by this backup version." }
             val stays = trip.stays.mapIndexed { index, stay ->
                 val error = validateTripStay(stay.place, stay.fromDate, stay.toDate, stay.bookingUrl, stay.mapUrl)
                     ?: validateBookingDetails(stay.checkInTime, stay.reminderDays)
@@ -101,6 +105,13 @@ object TripBackup {
                 require(error == null) { "Invalid place expense: $error" }
                 PlaceExpense(stayId = placeId(expense.placeIndex), date = expense.date, category = expense.category,
                     description = expense.description, amountPaise = expense.amountPaise)
+            }, if (backup.version < 4) {
+                starterChecklist.map { ChecklistItem(tripId = 0, title = it) }
+            } else {
+                requireNotNull(trip.checklist) { "Checklist is missing." }.map { item ->
+                    require(item.title.isNotBlank() && item.title.length <= 120) { "Invalid checklist item." }
+                    ChecklistItem(tripId = 0, title = item.title, isChecked = item.isChecked)
+                }
             })
         }
     }

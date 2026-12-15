@@ -123,7 +123,7 @@ fun TripsScreen(onNavigateBack: () -> Unit) {
                 val old = editingTrip
                 write("Could not save the trip.", {
                     if (old == null) {
-                        selectedId = dao.insertTrip(Trip(name = name))
+                        selectedId = database.createTrip(name)
                         true
                     } else dao.updateTrip(old.copy(name = name)) == 1
                 }) { showTripEditor = false }
@@ -164,7 +164,7 @@ fun TripsScreen(onNavigateBack: () -> Unit) {
     tripToDelete?.let { trip ->
         DeleteConfirmation(
             title = "Delete trip?",
-            message = "Delete ${trip.name}, all its places and their manual expenses? Fuel expenses will move to review.",
+            message = "Delete ${trip.name}, its checklist, places and manual expenses? Fuel expenses will move to review.",
             saving = saving,
             onDismiss = { if (!saving) tripToDelete = null },
             onDelete = {
@@ -325,6 +325,8 @@ fun TripsScreen(onNavigateBack: () -> Unit) {
                         }
                     }
                 }
+                item { TripChecklist(dao, trip.id) }
+                item { TripCostInsights(dao, trip.id, stays) }
                 item { FuelExpensesForTrip(dao, trip.id, selectedDate) }
                 item {
                     Text(

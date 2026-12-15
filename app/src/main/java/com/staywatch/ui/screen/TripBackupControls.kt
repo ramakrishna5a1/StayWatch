@@ -98,7 +98,7 @@ internal fun TripBackupControls(database: TripDatabase, onRestored: () -> Unit) 
         AlertDialog(
             onDismissRequest = { if (!busy) pending = null },
             title = { Text("Replace all trips?") },
-            text = { Text("This permanently replaces all current trips, place expenses and saved fuel expenses with ${imported.size} imported trip(s). Pending fuel reviews are kept but may need a new place. Hotel tracking is unaffected.") },
+            text = { Text("This permanently replaces all current trips, checklists, place expenses and saved fuel expenses with ${imported.size} imported trip(s). Pending fuel reviews are kept but may need a new place. Hotel tracking is unaffected.") },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
                     busy = true

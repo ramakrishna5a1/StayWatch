@@ -73,11 +73,36 @@ data class PlaceExpense(
     val amountPaise: Long
 )
 
+@Entity(tableName = "trip_checklist", foreignKeys = [
+    ForeignKey(entity = Trip::class, parentColumns = ["id"], childColumns = ["tripId"], onDelete = ForeignKey.CASCADE)
+], indices = [Index("tripId")])
+data class ChecklistItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val tripId: Long,
+    val title: String,
+    val isChecked: Boolean = false
+)
+
+internal val starterChecklist = listOf(
+    "Driving licence and documents",
+    "Bike condition and tyres",
+    "Helmet and riding gear",
+    "Emergency contacts",
+    "Medicines and first-aid kit"
+)
+
+data class TripCostRow(
+    val stayId: Long?,
+    val category: String,
+    val amountPaise: Long
+)
+
 data class TripExport(
     val name: String,
     val stays: List<TripStay>,
     val fuelExpenses: List<FuelExpense> = emptyList(),
-    val placeExpenses: List<PlaceExpense> = emptyList()
+    val placeExpenses: List<PlaceExpense> = emptyList(),
+    val checklist: List<ChecklistItem> = emptyList()
 )
 
 @Dao
@@ -108,6 +133,34 @@ interface TripDao {
 
     @Query("SELECT * FROM place_expenses ORDER BY date, id")
     suspend fun getAllPlaceExpenses(): List<PlaceExpense>
+
+    @Query("SELECT * FROM trip_checklist ORDER BY id")
+    suspend fun getAllChecklistItems(): List<ChecklistItem>
+
+    @Query("SELECT * FROM trip_checklist WHERE tripId = :tripId ORDER BY id")
+    fun observeChecklist(tripId: Long): Flow<List<ChecklistItem>>
+
+    @Insert
+    suspend fun insertChecklistItems(items: List<ChecklistItem>)
+
+    @Insert
+    suspend fun insertChecklistItem(item: ChecklistItem): Long
+
+    @Update
+    suspend fun updateChecklistItem(item: ChecklistItem): Int
+
+    @Query("DELETE FROM trip_checklist WHERE id = :id AND tripId = :tripId")
+    suspend fun deleteChecklistItem(id: Long, tripId: Long): Int
+
+    @Query("""SELECT s.id AS stayId, e.category AS category, SUM(e.amountPaise) AS amountPaise
+        FROM place_expenses e JOIN trip_stays s ON s.id = e.stayId
+        WHERE s.tripId = :tripId GROUP BY s.id, e.category
+        UNION ALL
+        SELECT s.id AS stayId, 'Fuel' AS category, SUM(f.amountPaise) AS amountPaise
+        FROM fuel_expenses f LEFT JOIN trip_stays s ON s.id = f.stayId AND s.tripId = f.tripId
+        WHERE f.tripId = :tripId AND f.needsReview = 0 AND f.dismissed = 0
+        GROUP BY s.id""")
+    fun observeTripCosts(tripId: Long): Flow<List<TripCostRow>>
 
     @Query("DELETE FROM trips")
     suspend fun deleteAllTrips()
@@ -181,9 +234,16 @@ interface TripDao {
     suspend fun deletePlaceExpense(id: Long): Int
 }
 
-@Database(entities = [Trip::class, TripStay::class, FuelExpense::class, PlaceExpense::class], version = 4, exportSchema = false)
+@Database(entities = [Trip::class, TripStay::class, FuelExpense::class, PlaceExpense::class, ChecklistItem::class], version = 5, exportSchema = false)
 abstract class TripDatabase : RoomDatabase() {
     abstract fun tripDao(): TripDao
+
+    suspend fun createTrip(name: String): Long = withTransaction {
+        val dao = tripDao()
+        val id = dao.insertTrip(Trip(name = name))
+        dao.insertChecklistItems(starterChecklist.map { ChecklistItem(tripId = id, title = it) })
+        id
+    }
 
     suspend fun exportTrips(): List<TripExport> = withTransaction {
         val dao = tripDao()
@@ -192,9 +252,11 @@ abstract class TripDatabase : RoomDatabase() {
         val staysByTrip = stays.groupBy { it.tripId }
         val fuelByTrip = dao.getAllSavedFuelExpenses().groupBy { it.tripId }
         val expensesByPlace = dao.getAllPlaceExpenses().groupBy { it.stayId }
+        val checklistByTrip = dao.getAllChecklistItems().groupBy { it.tripId }
         trips.map { trip ->
             val places = staysByTrip[trip.id].orEmpty()
-            TripExport(trip.name, places, fuelByTrip[trip.id].orEmpty(), places.flatMap { expensesByPlace[it.id].orEmpty() })
+            TripExport(trip.name, places, fuelByTrip[trip.id].orEmpty(), places.flatMap { expensesByPlace[it.id].orEmpty() },
+                checklistByTrip[trip.id].orEmpty())
         }
     }
 
@@ -204,6 +266,7 @@ abstract class TripDatabase : RoomDatabase() {
         dao.deleteAllTrips()
         trips.flatMap { trip ->
             val id = dao.insertTrip(Trip(name = trip.name))
+            dao.insertChecklistItems(trip.checklist.map { it.copy(id = 0, tripId = id) })
             val restored = trip.stays.map { stay ->
                 val newStay = stay.copy(id = 0, tripId = id)
                 newStay.copy(id = dao.insertStay(newStay))
@@ -251,12 +314,21 @@ abstract class TripDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_place_expenses_stayId ON place_expenses (stayId)")
             }
         }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS trip_checklist (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, tripId INTEGER NOT NULL, title TEXT NOT NULL, isChecked INTEGER NOT NULL, FOREIGN KEY(tripId) REFERENCES trips(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_trip_checklist_tripId ON trip_checklist (tripId)")
+                starterChecklist.forEach { title ->
+                    db.execSQL("INSERT INTO trip_checklist (tripId, title, isChecked) SELECT id, ?, 0 FROM trips", arrayOf(title))
+                }
+            }
+        }
         @Volatile private var instance: TripDatabase? = null
 
         fun getDatabase(context: Context): TripDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, TripDatabase::class.java, "trips_database"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
     }
 }

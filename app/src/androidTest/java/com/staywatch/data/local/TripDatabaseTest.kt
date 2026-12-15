@@ -15,6 +15,69 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TripDatabaseTest {
     @Test
+    fun checklistIsPerTripAndSurvivesBackupAndRestore() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), TripDatabase::class.java
+        ).build()
+        try {
+            val dao = db.tripDao()
+            val first = db.createTrip("First")
+            val second = db.createTrip("Second")
+            val original = dao.observeChecklist(first).first()
+            assertEquals(starterChecklist, original.map { it.title })
+            dao.updateChecklistItem(original.first().copy(title = "Passport", isChecked = true))
+            dao.insertChecklistItem(ChecklistItem(tripId = first, title = "Camera"))
+            assertEquals(false, dao.observeChecklist(second).first().first().isChecked)
+            dao.observeChecklist(second).first().forEach { dao.deleteChecklistItem(it.id, second) }
+            db.replaceTrips(TripBackup.decode(TripBackup.encode(db.exportTrips())))
+            val restored = dao.getTrips().first { it.name == "First" }
+            val restoredSecond = dao.getTrips().first { it.name == "Second" }
+            assertTrue(dao.observeChecklist(restoredSecond.id).first().isEmpty())
+            val checklist = dao.observeChecklist(restored.id).first()
+            assertEquals("Passport", checklist.first().title)
+            assertTrue(checklist.first().isChecked)
+            assertEquals("Camera", checklist.last().title)
+            dao.deleteTrip(restored.id)
+            assertTrue(dao.observeChecklist(restored.id).first().isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun tripCostRowsExcludePendingAndOtherTripsWithoutDoubleCounting() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), TripDatabase::class.java
+        ).build()
+        try {
+            val dao = db.tripDao()
+            val first = dao.insertTrip(Trip(name = "First"))
+            val second = dao.insertTrip(Trip(name = "Second"))
+            val place = dao.insertStay(TripStay(tripId = first, place = "Goa", fromDate = "2030-01-01",
+                toDate = "2030-01-03", isBooked = false, bookingUrl = "", mapUrl = "", notes = ""))
+            dao.insertPlaceExpense(PlaceExpense(stayId = place, date = "2030-01-02", category = "Food",
+                description = "", amountPaise = 10000))
+            dao.insertPlaceExpense(PlaceExpense(stayId = place, date = "2030-01-02", category = "Food",
+                description = "", amountPaise = 20000))
+            dao.insertFuelExpense(FuelExpense(tripId = first, stayId = place, date = "2030-01-02",
+                amountPaise = 150000, needsReview = false, fingerprint = "saved"))
+            dao.insertFuelExpense(FuelExpense(tripId = first, stayId = null, date = "2030-01-02",
+                amountPaise = 160000, needsReview = false, fingerprint = "unassigned"))
+            dao.insertFuelExpense(FuelExpense(tripId = first, stayId = place, date = "2030-01-02",
+                amountPaise = 170000, needsReview = true, fingerprint = "pending"))
+            dao.insertFuelExpense(FuelExpense(tripId = second, stayId = null, date = "2030-01-02",
+                amountPaise = 180000, needsReview = false, fingerprint = "other"))
+            val rows = dao.observeTripCosts(first).first()
+            assertEquals(340000L, rows.sumOf { it.amountPaise })
+            assertEquals(30000L, rows.single { it.category == "Food" }.amountPaise)
+            assertEquals(150000L, rows.single { it.category == "Fuel" && it.stayId == place }.amountPaise)
+            assertEquals(160000L, rows.single { it.stayId == null }.amountPaise)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun exportKeepsTripsAndExpensesSeparatedAndExcludesPendingFuel() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(), TripDatabase::class.java

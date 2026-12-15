@@ -16,27 +16,31 @@ class TripBackupTest {
     fun roundTripPreservesDetailsWithoutDatabaseIds() {
         val expense = FuelExpense(tripId = 12, stayId = 42, date = "2030-01-02", amountPaise = 150050, needsReview = false, fingerprint = "private")
         val placeExpense = PlaceExpense(stayId = 42, date = "2029-12-01", amountPaise = 30000, category = "Food", description = "Lunch")
-        val data = TripBackup.decode(TripBackup.encode(listOf(TripExport("Holiday", listOf(stay), listOf(expense), listOf(placeExpense)))))
+        val checklist = ChecklistItem(tripId = 12, title = "Documents", isChecked = true)
+        val data = TripBackup.decode(TripBackup.encode(listOf(TripExport("Holiday", listOf(stay), listOf(expense), listOf(placeExpense), listOf(checklist)))))
         assertEquals("Holiday", data.single().name)
         assertEquals(stay.copy(id = -1, tripId = 0), data.single().stays.single())
         assertEquals(expense.copy(tripId = null, stayId = -1, fingerprint = null), data.single().fuelExpenses.single())
         assertEquals(placeExpense.copy(stayId = -1), data.single().placeExpenses.single())
+        assertEquals(checklist.copy(tripId = 0), data.single().checklist.single())
     }
 
     @Test
     fun readsOlderBackupsWithoutFuelExpenses() {
         val json = TripBackup.encode(listOf(TripExport("Holiday", listOf(stay))))
-            .replace("\"version\":3", "\"version\":1")
+            .replace("\"version\":4", "\"version\":1")
             .replace(",\"fuelExpenses\":[]", "")
             .replace(",\"placeExpenses\":[]", "")
+            .replace(",\"checklist\":[]", "")
         assertEquals(emptyList<FuelExpense>(), TripBackup.decode(json).single().fuelExpenses)
+        assertEquals(starterChecklist, TripBackup.decode(json).single().checklist.map { it.title })
     }
 
     @Test
     fun rejectsInvalidAndUnsupportedBackups() {
         val json = TripBackup.encode(listOf(TripExport("Holiday", listOf(stay))))
         assertThrows(IllegalArgumentException::class.java) {
-            TripBackup.decode(json.replace("\"version\":3", "\"version\":4"))
+            TripBackup.decode(json.replace("\"version\":4", "\"version\":5"))
         }
         assertThrows(IllegalArgumentException::class.java) {
             TripBackup.decode(json.replace("14:30", "25:90"))
@@ -50,11 +54,13 @@ class TripBackupTest {
     fun oldFuelBackupsMatchOnlyAnUnambiguousPlace() {
         val expense = FuelExpense(tripId = 12, date = "2030-01-02", amountPaise = 150050, needsReview = false, fingerprint = null)
         val one = TripBackup.encode(listOf(TripExport("Holiday", listOf(stay), listOf(expense))))
-            .replace("\"version\":3", "\"version\":2")
+            .replace("\"version\":4", "\"version\":2")
+            .replace(",\"checklist\":[]", "")
         assertEquals(-1L, TripBackup.decode(one).single().fuelExpenses.single().stayId)
         val second = stay.copy(id = 43, place = "Pune")
         val overlapping = TripBackup.encode(listOf(TripExport("Holiday", listOf(stay, second), listOf(expense))))
-            .replace("\"version\":3", "\"version\":2")
+            .replace("\"version\":4", "\"version\":2")
+            .replace(",\"checklist\":[]", "")
         assertEquals(null, TripBackup.decode(overlapping).single().fuelExpenses.single().stayId)
     }
 
@@ -87,7 +93,8 @@ class TripBackupTest {
                 amountPaise = 150050, needsReview = false, fingerprint = null)
         }
         val json = TripBackup.encode(listOf(TripExport("Holiday", places.reversed(), fuel)))
-            .replace("\"version\":3", "\"version\":2")
+            .replace("\"version\":4", "\"version\":2")
+            .replace(",\"checklist\":[]", "")
         val restored = TripBackup.decode(json).single()
         restored.fuelExpenses.forEach { expense ->
             val expected = restored.stays.filter { expense.date >= it.fromDate && expense.date <= it.toDate }.singleOrNull()?.id
@@ -104,8 +111,35 @@ class TripBackupTest {
         )
         val dates = listOf("2030-01-06", "2030-01-03", "2030-01-01", "2030-01-05", "2030-01-04", "2030-01-07")
         val fuel = dates.map { FuelExpense(tripId = 12, date = it, amountPaise = 150050, needsReview = false, fingerprint = null) }
-        val json = TripBackup.encode(listOf(TripExport("Holiday", places, fuel))).replace("\"version\":3", "\"version\":2")
+        val json = TripBackup.encode(listOf(TripExport("Holiday", places, fuel)))
+            .replace("\"version\":4", "\"version\":2")
+            .replace(",\"checklist\":[]", "")
         assertEquals(listOf(-1L, null, -2L, null, -3L, null),
             TripBackup.decode(json).single().fuelExpenses.map { it.stayId })
+    }
+
+    @Test
+    fun checklistBackupKeepsEmptyListsAndRejectsMissingOrInvalidItems() {
+        val empty = TripBackup.encode(listOf(TripExport("Holiday", listOf(stay))))
+        assertEquals(emptyList<ChecklistItem>(), TripBackup.decode(empty).single().checklist)
+        assertThrows(IllegalArgumentException::class.java) {
+            TripBackup.decode(empty.replace(",\"checklist\":[]", ""))
+        }
+        val withItem = TripBackup.encode(listOf(TripExport("Holiday", listOf(stay),
+            checklist = listOf(ChecklistItem(tripId = 12, title = "Helmet")))))
+        assertThrows(IllegalArgumentException::class.java) {
+            TripBackup.decode(withItem.replace("\"Helmet\"", "\" \""))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TripBackup.decode(withItem.replace("\"version\":4", "\"version\":3"))
+        }
+    }
+
+    @Test
+    fun versionThreeBackupsReceiveStarterChecklist() {
+        val json = TripBackup.encode(listOf(TripExport("Holiday", listOf(stay))))
+            .replace("\"version\":4", "\"version\":3")
+            .replace(",\"checklist\":[]", "")
+        assertEquals(starterChecklist, TripBackup.decode(json).single().checklist.map { it.title })
     }
 }
