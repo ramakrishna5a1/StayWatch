@@ -27,13 +27,15 @@ data object AlertsRoute : StayWatchRoute
 data object SettingsRoute : StayWatchRoute
 
 @Serializable
-data object RidesRoute : StayWatchRoute
+data object TripsRoute : StayWatchRoute
 
 @Composable
-fun MainScreen(initialHotelId: Long? = null) {
-    val initialRoutes = remember(initialHotelId) {
+fun MainScreen(initialHotelId: Long? = null, openTrips: Boolean = false) {
+    val initialRoutes = remember(initialHotelId, openTrips) {
         if (initialHotelId != null) {
             listOf(DashboardRoute, DetailsRoute(initialHotelId))
+        } else if (openTrips) {
+            listOf(DashboardRoute, TripsRoute)
         } else {
             listOf(DashboardRoute)
         }
@@ -51,7 +53,7 @@ fun MainScreen(initialHotelId: Long? = null) {
                             onNavigateToDetails = { hotelId -> backStack.add(DetailsRoute(hotelId)) },
                             onNavigateToAlerts = { backStack.add(AlertsRoute) },
                             onNavigateToSettings = { backStack.add(SettingsRoute) },
-                            onNavigateToRides = { backStack.add(RidesRoute) }
+                            onNavigateToTrips = { backStack.add(TripsRoute) }
                         )
                     }
                     is AddHotelRoute -> {
@@ -75,8 +77,8 @@ fun MainScreen(initialHotelId: Long? = null) {
                             onNavigateBack = { backStack.removeLastOrNull() }
                         )
                     }
-                    is RidesRoute -> {
-                        RidesScreen(onNavigateBack = { backStack.removeLastOrNull() })
+                    is TripsRoute -> {
+                        TripsScreen(onNavigateBack = { backStack.removeLastOrNull() })
                     }
                 }
             }

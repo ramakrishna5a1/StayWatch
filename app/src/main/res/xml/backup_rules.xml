@@ -9,6 +9,9 @@
     <exclude domain="database" path="rides_database" />
     <exclude domain="database" path="rides_database-wal" />
     <exclude domain="database" path="rides_database-shm" />
+    <exclude domain="database" path="trips_database" />
+    <exclude domain="database" path="trips_database-wal" />
+    <exclude domain="database" path="trips_database-shm" />
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

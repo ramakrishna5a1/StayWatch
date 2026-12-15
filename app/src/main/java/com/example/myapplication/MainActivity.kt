@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
             val darkTheme = settings?.darkMode ?: isSystemInDarkTheme()
 
             StayWatchTheme(darkTheme = darkTheme) {
-                MainScreen(initialHotelId = hotelIdFromIntent)
+                MainScreen(initialHotelId = hotelIdFromIntent, openTrips = intent?.getBooleanExtra("open_trips", false) == true)
             }
         }
     }
